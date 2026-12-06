@@ -89,7 +89,8 @@ def build_dispatcher(bot):
             "/warn [reason] - ثبت اخطار با ریپلای\n"
             "/warns و /clearwarns - مشاهده/پاک‌کردن سوابق اخطار\n"
             "/warnlimit 3 - تعیین سقف اخطار\n"
-            "/mute 10m و /unmute - سکوت و رفع سکوت با ریپلای\n\n"
+            "/mute 10m و /unmute - سکوت و رفع سکوت با ریپلای\n"
+            "/ban و /unban - مسدودسازی و رفع مسدودی با ریپلای\n\n"
             "برای حذف پیام، ربات باید مدیر و دارای مجوز حذف پیام باشد؛ برای سکوت نیز به مجوز Restrict members نیاز دارد."
         )
 
@@ -296,6 +297,62 @@ def build_dispatcher(bot):
         except (BadRequest, TelegramAPIError) as exc:
             logger.info("Unmute failed in chat %s for user %s: %s", message.chat.id, target.id, exc)
             await message.reply("رفع سکوت انجام نشد. دسترسی Restrict members ربات و وضعیت عضو را بررسی کن.")
+
+
+    @dispatcher.message_handler(commands=["ban"])
+    async def ban_user(message: types.Message):
+        if not await require_admin(message):
+            return
+        if not message.reply_to_message or not message.reply_to_message.from_user:
+            await message.reply("برای مسدودسازی، روی پیام عضو ریپلای کن و /ban بفرست.")
+            return
+        target = message.reply_to_message.from_user
+        if target.is_bot or target.id == message.from_user.id:
+            await message.reply("نمی‌توان این کاربر را مسدود کرد.")
+            return
+        try:
+            target_member = await message.bot.get_chat_member(message.chat.id, target.id)
+            if target_member.status in ("creator", "administrator"):
+                await message.reply("امکان مسدودسازی مدیران گروه وجود ندارد.")
+                return
+            if target_member.status == "kicked":
+                await message.reply("این کاربر از قبل مسدود است.")
+                return
+            await message.bot.ban_chat_member(
+                message.chat.id, target.id, revoke_messages=False
+            )
+            log_action(message.chat.id, message.from_user.id, target.id,
+                       "ban", "permanent")
+            await message.reply("{} از گروه مسدود شد.".format(target.full_name))
+        except (BadRequest, TelegramAPIError) as exc:
+            logger.info("Ban failed in chat %s for user %s: %s", message.chat.id, target.id, exc)
+            await message.reply("مسدودسازی انجام نشد. دسترسی Restrict members ربات و وضعیت عضو را بررسی کن.")
+
+    @dispatcher.message_handler(commands=["unban"])
+    async def unban_user(message: types.Message):
+        if not await require_admin(message):
+            return
+        if not message.reply_to_message or not message.reply_to_message.from_user:
+            await message.reply("برای رفع مسدودی، روی پیام قبلی کاربر ریپلای کن و /unban بفرست.")
+            return
+        target = message.reply_to_message.from_user
+        if target.is_bot or target.id == message.from_user.id:
+            await message.reply("برای این کاربر نمی‌توان رفع مسدودی انجام داد.")
+            return
+        try:
+            target_member = await message.bot.get_chat_member(message.chat.id, target.id)
+            if target_member.status in ("creator", "administrator"):
+                await message.reply("این کاربر مدیر گروه است و مسدود نیست.")
+                return
+            await message.bot.unban_chat_member(
+                message.chat.id, target.id, only_if_banned=True
+            )
+            log_action(message.chat.id, message.from_user.id, target.id,
+                       "unban", "only_if_banned")
+            await message.reply("مسدودی {} برداشته شد؛ کاربر می‌تواند دوباره با لینک دعوت وارد شود.".format(target.full_name))
+        except (BadRequest, TelegramAPIError) as exc:
+            logger.info("Unban failed in chat %s for user %s: %s", message.chat.id, target.id, exc)
+            await message.reply("رفع مسدودی انجام نشد. دسترسی Restrict members ربات و وضعیت عضو را بررسی کن.")
 
     @dispatcher.message_handler(content_types=types.ContentTypes.TEXT)
     async def moderate_text(message: types.Message):
