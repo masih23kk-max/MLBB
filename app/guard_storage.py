@@ -11,6 +11,7 @@ DEFAULT_SETTINGS = {
     "welcome_enabled": "1",
     "antispam_enabled": "0",
     "medialock_enabled": "0",
+    "warning_limit": "3",
 }
 
 
@@ -66,6 +67,25 @@ def count_warnings(chat_id, user_id):
             "WHERE chat_id = ? AND user_id = ?", (chat_id, user_id)
         ).fetchone()
     return row["total"]
+
+
+def clear_warnings(chat_id, user_id):
+    with get_connection() as connection:
+        cursor = connection.execute(
+            "DELETE FROM user_warnings WHERE chat_id = ? AND user_id = ?",
+            (chat_id, user_id),
+        )
+        return cursor.rowcount
+
+
+def get_warning_history(chat_id, user_id, limit=5):
+    with get_connection() as connection:
+        rows = connection.execute(
+            "SELECT reason, issued_by, created_at FROM user_warnings "
+            "WHERE chat_id = ? AND user_id = ? ORDER BY id DESC LIMIT ?",
+            (chat_id, user_id, int(limit)),
+        ).fetchall()
+    return [dict(row) for row in rows]
 
 
 def log_action(chat_id, actor_id, target_user_id, action, details=""):
