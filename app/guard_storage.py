@@ -12,6 +12,8 @@ DEFAULT_SETTINGS = {
     "antispam_enabled": "0",
     "medialock_enabled": "0",
     "warning_limit": "3",
+    "wordfilter_enabled": "0",
+    "adfilter_enabled": "0",
 }
 
 
@@ -129,3 +131,43 @@ def record_message(chat_id, user_id, content, now=None):
     if count >= 6:
         return "flood"
     return None
+
+
+
+def add_blocked_word(chat_id, word, added_by=None):
+    from app.guard_filters import normalize_text
+    normalized = normalize_text(word)
+    if not normalized:
+        return False
+    with get_connection() as connection:
+        cursor = connection.execute(
+            "INSERT OR IGNORE INTO blocked_words "
+            "(chat_id, word, normalized_word, added_by) VALUES (?, ?, ?, ?)",
+            (chat_id, word.strip(), normalized, added_by),
+        )
+        return cursor.rowcount > 0
+
+
+def remove_blocked_word(chat_id, word):
+    from app.guard_filters import normalize_text
+    normalized = normalize_text(word)
+    with get_connection() as connection:
+        cursor = connection.execute(
+            "DELETE FROM blocked_words WHERE chat_id = ? AND normalized_word = ?",
+            (chat_id, normalized),
+        )
+        return cursor.rowcount > 0
+
+
+def list_blocked_words(chat_id, limit=100):
+    with get_connection() as connection:
+        rows = connection.execute(
+            "SELECT word FROM blocked_words WHERE chat_id = ? "
+            "ORDER BY word COLLATE NOCASE LIMIT ?",
+            (chat_id, int(limit)),
+        ).fetchall()
+    return [row["word"] for row in rows]
+
+
+def get_blocked_words(chat_id):
+    return list_blocked_words(chat_id, limit=1000)
