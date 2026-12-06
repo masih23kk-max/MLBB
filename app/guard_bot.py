@@ -13,12 +13,23 @@ from app.guard_storage import (
     ensure_group,
     get_setting,
     log_action,
+    record_message,
     set_setting,
 )
 
 logging.basicConfig(level=getattr(logging, LOG_LEVEL, logging.INFO))
 logger = logging.getLogger(__name__)
-LINK_RE = re.compile(r"(https?://|www\\.|t\\.me/|telegram\\.me/)", re.IGNORECASE)
+LINK_RE = re.compile(r"(https?://|www\.|t\.me/|telegram\.me/)", re.IGNORECASE)
+MEDIA_CONTENT_TYPES = [
+    types.ContentType.PHOTO,
+    types.ContentType.VIDEO,
+    types.ContentType.DOCUMENT,
+    types.ContentType.ANIMATION,
+    types.ContentType.STICKER,
+    types.ContentType.VOICE,
+    types.ContentType.AUDIO,
+    types.ContentType.VIDEO_NOTE,
+]
 
 
 async def is_group_admin(message):
@@ -38,6 +49,26 @@ async def require_admin(message):
     return True
 
 
+async def is_sender_admin(message):
+    if not message.from_user:
+        return False
+    try:
+        member = await message.bot.get_chat_member(message.chat.id, message.from_user.id)
+        return member.status in ("creator", "administrator")
+    except TelegramAPIError:
+        return False
+
+
+async def safe_delete(message, action, details=""):
+    try:
+        await message.delete()
+        log_action(message.chat.id, message.bot.id, message.from_user.id, action, details)
+        return True
+    except (BadRequest, TelegramAPIError) as exc:
+        logger.info("Moderation delete failed in chat %s: %s", message.chat.id, exc)
+        return False
+
+
 def build_dispatcher(bot):
     dispatcher = Dispatcher(bot)
 
@@ -49,8 +80,10 @@ def build_dispatcher(bot):
             "/guard_status - وضعیت محافظت\n"
             "/guard_on و /guard_off - روشن/خاموش کردن محافظت\n"
             "/antilink_on و /antilink_off - کنترل لینک‌ها\n"
+            "/antispam_on و /antispam_off - کنترل ضداسپم\n"
+            "/medialock_on و /medialock_off - محدودیت رسانه‌ها\n"
             "/warn - اخطار به کاربر (در پاسخ به پیام او)\n\n"
-            "برای حذف پیام‌های لینک‌دار، ربات باید مدیر گروه و دارای دسترسی حذف پیام باشد."
+            "برای حذف پیام، ربات باید مدیر و دارای مجوز حذف پیام باشد."
         )
 
     @dispatcher.message_handler(content_types=types.ContentTypes.NEW_CHAT_MEMBERS)
@@ -74,34 +107,42 @@ def build_dispatcher(bot):
         if not await require_admin(message):
             return
         ensure_group(message.chat.id, message.chat.title)
-        guard = get_setting(message.chat.id, "guard_enabled", "1")
-        links = get_setting(message.chat.id, "antilink_enabled", "0")
-        welcome = get_setting(message.chat.id, "welcome_enabled", "1")
+        values = {
+            "محافظت": get_setting(message.chat.id, "guard_enabled", "1"),
+            "ضدلینک": get_setting(message.chat.id, "antilink_enabled", "0"),
+            "ضداسپم": get_setting(message.chat.id, "antispam_enabled", "0"),
+            "قفل رسانه": get_setting(message.chat.id, "medialock_enabled", "0"),
+            "خوشامدگویی": get_setting(message.chat.id, "welcome_enabled", "1"),
+        }
         await message.reply(
-            "وضعیت MLBB GUARD برای این گروه:\n"
-            "محافظت: {}\nضدلینک: {}\nخوشامدگویی: {}".format(
-                "روشن" if guard == "1" else "خاموش",
-                "روشن" if links == "1" else "خاموش",
-                "روشن" if welcome == "1" else "خاموش",
-            )
+            "وضعیت MLBB GUARD:\n" +
+            "\n".join("{}: {}".format(k, "روشن" if v == "1" else "خاموش")
+                       for k, v in values.items())
         )
 
-    @dispatcher.message_handler(commands=["guard_on", "guard_off", "antilink_on", "antilink_off"])
+    @dispatcher.message_handler(commands=[
+        "guard_on", "guard_off", "antilink_on", "antilink_off",
+        "antispam_on", "antispam_off", "medialock_on", "medialock_off",
+    ])
     async def toggle_settings(message: types.Message):
         if not await require_admin(message):
             return
         ensure_group(message.chat.id, message.chat.title)
         command = message.get_command().lower()
-        if command.startswith("guard_"):
-            key = "guard_enabled"
-        else:
-            key = "antilink_enabled"
+        prefixes = {
+            "guard_": "guard_enabled",
+            "antilink_": "antilink_enabled",
+            "antispam_": "antispam_enabled",
+            "medialock_": "medialock_enabled",
+        }
+        key = next(value for prefix, value in prefixes.items()
+                   if command.startswith(prefix))
         value = "1" if command.endswith("_on") else "0"
         set_setting(message.chat.id, key, value)
-        log_action(message.chat.id, message.from_user.id, None, command, "setting={}".format(value))
-        await message.reply("تنظیم {} با موفقیت {} شد.".format(
-            "محافظت" if key == "guard_enabled" else "ضدلینک",
-            "روشن" if value == "1" else "خاموش",
+        log_action(message.chat.id, message.from_user.id, None, command,
+                   "setting={}".format(value))
+        await message.reply("{} {} شد.".format(
+            key, "روشن" if value == "1" else "خاموش"
         ))
 
     @dispatcher.message_handler(commands=["warn"])
@@ -130,20 +171,29 @@ def build_dispatcher(bot):
         ensure_group(message.chat.id, message.chat.title)
         if get_setting(message.chat.id, "guard_enabled", "1") != "1":
             return
-        if get_setting(message.chat.id, "antilink_enabled", "0") != "1":
+        if await is_sender_admin(message):
             return
-        if not LINK_RE.search(message.text or ""):
+        text_value = message.text or ""
+        if get_setting(message.chat.id, "antilink_enabled", "0") == "1" and LINK_RE.search(text_value):
+            await safe_delete(message, "delete_link", "link detected")
             return
-        try:
-            member = await bot.get_chat_member(message.chat.id, message.from_user.id)
-            if member.status in ("creator", "administrator"):
-                return
-            await message.delete()
-            log_action(message.chat.id, bot.id, message.from_user.id, "delete_link", "link detected")
-        except BadRequest as exc:
-            logger.info("Could not delete a link message in chat %s: %s", message.chat.id, exc)
-        except TelegramAPIError as exc:
-            logger.warning("Telegram API error while moderating chat %s: %s", message.chat.id, exc)
+        if get_setting(message.chat.id, "antispam_enabled", "0") == "1":
+            result = record_message(message.chat.id, message.from_user.id, text_value)
+            if result:
+                await safe_delete(message, "delete_" + result, result)
+
+    @dispatcher.message_handler(content_types=MEDIA_CONTENT_TYPES)
+    async def moderate_media(message: types.Message):
+        if message.chat.type not in ("group", "supergroup") or not message.from_user:
+            return
+        ensure_group(message.chat.id, message.chat.title)
+        if get_setting(message.chat.id, "guard_enabled", "1") != "1":
+            return
+        if get_setting(message.chat.id, "medialock_enabled", "0") != "1":
+            return
+        if await is_sender_admin(message):
+            return
+        await safe_delete(message, "delete_media", "media lock enabled")
 
     return dispatcher
 
