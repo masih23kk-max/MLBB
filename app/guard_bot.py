@@ -244,6 +244,21 @@ def build_dispatcher(bot):
         if target.is_bot or target.id == message.from_user.id:
             await message.reply("برای این کاربر نمی‌توان اخطار ثبت کرد.")
             return
+        try:
+            target_member = await message.bot.get_chat_member(message.chat.id, target.id)
+        except TelegramAPIError as exc:
+            logger.warning(
+                "Could not verify warning target role in chat %s for user %s: %s",
+                message.chat.id, target.id, exc,
+            )
+            await message.reply(
+                "وضعیت کاربر در گروه بررسی نشد؛ برای جلوگیری از اخطار اشتباهی، "
+                "هیچ اخطاری ثبت نشد."
+            )
+            return
+        if target_member.status in ("creator", "administrator"):
+            await message.reply("برای مدیران گروه اخطار ثبت نمی‌شود.")
+            return
         reason = (message.get_args() or "بدون توضیح").strip()[:500]
         add_warning(message.chat.id, target.id, message.from_user.id, reason)
         total = count_warnings(message.chat.id, target.id)
