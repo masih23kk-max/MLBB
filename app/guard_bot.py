@@ -10,7 +10,8 @@ from app.config import GUARD_BOT_TOKEN, LOG_LEVEL
 from app.database import initialize_database
 from app.moderation import build_unmute_permissions, parse_duration
 from app.guard_filters import (
-    contains_link, contains_blocked_word, is_advertisement, is_forwarded_message,
+    LINK_RE, contains_link, contains_blocked_word, is_advertisement,
+    is_forwarded_message,
 )
 from app.guard_storage import (
     add_warning,
