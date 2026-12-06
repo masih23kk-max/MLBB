@@ -1,5 +1,6 @@
 """Persistent, isolated playback queue operations for MLBB PLAYER."""
 from app.database import get_connection
+from app.config import ALLOWED_GROUP_ID
 from app.media_source import validate_media_source
 
 
@@ -221,7 +222,9 @@ def skip_current(chat_id):
 
 
 def get_all_playback_states():
-    """Return saved playback states for all groups, including idle groups."""
+    """Return playback state for the one configured private group only."""
+    if ALLOWED_GROUP_ID is None:
+        return []
     with get_connection() as connection:
         rows = connection.execute(
             """SELECT s.chat_id, s.status, s.item_id, s.requested_by,
@@ -229,7 +232,9 @@ def get_all_playback_states():
                       COALESCE(v.volume, 100) AS volume
                FROM playback_state AS s
                LEFT JOIN playback_volume AS v ON v.chat_id = s.chat_id
-               ORDER BY s.chat_id"""
+               WHERE s.chat_id = ?
+               ORDER BY s.chat_id""",
+            (ALLOWED_GROUP_ID,),
         ).fetchall()
         return [dict(row) for row in rows]
 
