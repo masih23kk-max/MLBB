@@ -57,11 +57,11 @@ def build_runtime(api_id, api_hash, session_path, telegram_client_cls=None,
 
 async def run_service(client, calls, wait_fn=None, controller=None):
     """Start clients and the queue controller, then cleanly shut them down."""
-    client_started = False
+    client_start_attempted = False
     controller_task = None
     try:
+        client_start_attempted = True
         await client.start()
-        client_started = True
         await calls.start()
         logger.info("MLBB PLAYER live-call service started")
         if controller is not None:
@@ -86,7 +86,7 @@ async def run_service(client, calls, wait_fn=None, controller=None):
         except Exception:
             logger.exception("Could not leave active group calls cleanly")
         finally:
-            if client_started:
+            if client_start_attempted:
                 try:
                     await client.disconnect()
                 except Exception:
