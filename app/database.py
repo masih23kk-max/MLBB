@@ -13,7 +13,7 @@ def get_connection():
 
 
 def initialize_database():
-    """Create the initial shared schema if it does not exist."""
+    """Create the shared schema, including tables added by later MVP versions."""
     schema = """
     CREATE TABLE IF NOT EXISTS groups (
         chat_id INTEGER PRIMARY KEY,
@@ -48,6 +48,17 @@ def initialize_database():
         details TEXT,
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
+
+    CREATE TABLE IF NOT EXISTS recent_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        chat_id INTEGER NOT NULL,
+        user_id INTEGER NOT NULL,
+        fingerprint TEXT NOT NULL,
+        created_at REAL NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_recent_messages_lookup
+        ON recent_messages(chat_id, user_id, created_at);
 
     CREATE TABLE IF NOT EXISTS playback_sessions (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
