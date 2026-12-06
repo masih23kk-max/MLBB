@@ -1,6 +1,7 @@
 """Entry point and moderation handlers for MLBB GUARD."""
 import logging
 import re
+import sqlite3
 from datetime import datetime, timedelta
 
 from aiogram import Bot, Dispatcher, executor, types
@@ -113,12 +114,21 @@ async def is_sender_admin(message):
 async def safe_delete(message, action, details=""):
     try:
         await message.delete()
-        actor_id = get_moderation_actor_id(message)
-        log_action(message.chat.id, message.bot.id, actor_id, action, details)
-        return True
     except (BadRequest, TelegramAPIError) as exc:
         logger.info("Moderation delete failed in chat %s: %s", message.chat.id, exc)
         return False
+
+    # A database/logging outage must not turn a successful deletion into an
+    # unhandled update error or cause the moderation handler to retry it.
+    actor_id = get_moderation_actor_id(message)
+    try:
+        log_action(message.chat.id, message.bot.id, actor_id, action, details)
+    except sqlite3.Error:
+        logger.exception(
+            "Message deleted in chat %s but moderation logging failed",
+            message.chat.id,
+        )
+    return True
 
 
 def build_dispatcher(bot):
