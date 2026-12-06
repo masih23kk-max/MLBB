@@ -2,7 +2,7 @@
 
 MLBB is a private Telegram bot project with two independent bots sharing a common core. Both bots are restricted to one explicitly configured group; they are not intended for public or multi-group use.
 
-- Set `ALLOWED_GROUP_ID` in the local `.env` to the negative numeric ID of your private group. Both bots refuse to start if it is missing, and updates from every other chat are silently ignored. Admin checks and PLAYER storage operations independently enforce the same group ID. If a bot is removed from the authorized group, its GUARD settings and moderation history are retained for a later re-add.
+- Set `ALLOWED_GROUP_ID` in the local `.env` to the negative numeric ID of your private group. Both bots refuse to start if it is missing, and updates from every other chat are silently ignored. Updates without a verifiable group context (such as inline queries and inline-mode callbacks) are also rejected. Telegram polling is limited to the update types each bot actually needs. Admin checks and PLAYER storage operations independently enforce the same group ID. If a bot is removed from the authorized group, its GUARD settings and moderation history are retained for a later re-add.
 
 - **MLBB GUARD** — group moderation and safety.
 - **MLBB PLAYER** — queue management is implemented; live group-call streaming is being integrated as an optional MTProto/WebRTC component.
