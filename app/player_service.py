@@ -77,6 +77,9 @@ async def run_service(client, calls, wait_fn=None, controller=None):
                 await controller_task
             except asyncio.CancelledError:
                 pass
+            except Exception:
+                # A failed controller must not prevent call/session cleanup.
+                logger.exception("PLAYER controller task exited unexpectedly")
         try:
             if controller is not None:
                 await controller.shutdown()
