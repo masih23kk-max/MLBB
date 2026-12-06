@@ -1,5 +1,6 @@
 """Tests for synchronizing PLAYER database state with Telegram calls."""
 import unittest
+import time
 from unittest.mock import AsyncMock, Mock
 
 from app.player_controller import PlayerController
@@ -61,9 +62,18 @@ class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
         await self.controller.reconcile_once()
         self.calls.leave_call.assert_awaited_once_with(-1001)
 
+    async def test_recent_transition_stream_end_is_ignored(self):
+        self.states = [state()]
+        await self.controller.reconcile_once()
+        result = await self.controller.handle_stream_end(-1001)
+        self.assertFalse(result)
+        self.controller.advance_func.assert_not_called()
+        self.calls.play.assert_awaited_once()
+
     async def test_stream_end_advances_expected_current_item(self):
         self.states = [state()]
         await self.controller.reconcile_once()
+        self.controller._started_at[-1001] = time.monotonic() - 2
         next_state = state(item_id=2, source="https://example.test/next.mp3")
         def advance(chat_id, expected_item_id):
             self.assertEqual(chat_id, -1001)
@@ -79,6 +89,7 @@ class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
     async def test_stale_stream_end_does_not_advance_new_item(self):
         self.states = [state()]
         await self.controller.reconcile_once()
+        self.controller._started_at[-1001] = time.monotonic() - 2
         self.states = [state(item_id=2, source="https://example.test/new.mp3")]
         self.controller.advance_func = Mock(return_value=False)
         result = await self.controller.handle_stream_end(-1001)
