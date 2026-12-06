@@ -157,6 +157,30 @@ class GuardStorageTests(unittest.TestCase):
             ).fetchall()
         self.assertEqual([row["user_id"] for row in rows], [56, 57])
 
+    def test_antispam_ignores_and_cleans_future_timestamps(self):
+        guard_storage.ensure_group(100, "Group A")
+        guard_storage.record_message(100, 55, "future", now=5000)
+        # Simulate the system clock moving backwards.
+        self.assertIsNone(
+            guard_storage.record_message(100, 55, "future", now=4900)
+        )
+        with database.get_connection() as connection:
+            rows = connection.execute(
+                "SELECT created_at FROM recent_messages WHERE chat_id = ?",
+                (100,),
+            ).fetchall()
+        self.assertEqual([row["created_at"] for row in rows], [4900.0])
+
+    def test_antispam_future_messages_do_not_trigger_flood(self):
+        guard_storage.ensure_group(100, "Group A")
+        for index in range(6):
+            guard_storage.record_message(
+                100, 55, "future {}".format(index), now=6000 + index
+            )
+        self.assertIsNone(
+            guard_storage.record_message(100, 55, "current", now=5900)
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
