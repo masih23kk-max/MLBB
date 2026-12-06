@@ -135,10 +135,10 @@ class GuardHandlerTests(unittest.TestCase):
     def test_admin_is_exempt_from_media_caption_and_media_lock(self):
         async def run():
             message = self.make_message(caption="https://example.com")
-            with mock.patch.object(guard_bot, "ensure_group"), \\
-                 mock.patch.object(guard_bot, "get_setting", return_value="1"), \\
+            with mock.patch.object(guard_bot, "ensure_group"), \
+                 mock.patch.object(guard_bot, "get_setting", return_value="1"), \
                  mock.patch.object(guard_bot, "is_sender_admin",
-                                   new=mock.AsyncMock(return_value=True)) as is_admin, \\
+                                   new=mock.AsyncMock(return_value=True)) as is_admin, \
                  mock.patch.object(guard_bot, "safe_delete",
                                    new=mock.AsyncMock()) as delete:
                 await self.handlers["moderate_media"](message)
