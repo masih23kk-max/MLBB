@@ -110,6 +110,42 @@ class GuardHandlerTests(unittest.TestCase):
                 delete.assert_not_awaited()
         asyncio.run(run())
 
+    def test_text_ad_filter_does_not_delete_non_promotional_link(self):
+        message = self.make_message(text="فروشنده معتبر https://example.com")
+        deleted = self.run_handler("moderate_text", message, {
+            "guard_enabled": "1", "forwardlock_enabled": "0",
+            "wordfilter_enabled": "0", "adfilter_enabled": "1",
+            "antilink_enabled": "0", "antispam_enabled": "0",
+        })
+        deleted.assert_not_awaited()
+
+    def test_forward_lock_deletes_forwarded_media(self):
+        message = self.make_message(
+            forward_from_chat=SimpleNamespace(id=-2001)
+        )
+        deleted = self.run_handler("moderate_media", message, {
+            "guard_enabled": "1", "forwardlock_enabled": "1",
+            "medialock_enabled": "0", "wordfilter_enabled": "0",
+            "adfilter_enabled": "0", "antilink_enabled": "0",
+            "antispam_enabled": "0",
+        })
+        deleted.assert_awaited_once()
+        self.assertEqual(deleted.await_args.args[1], "delete_forwarded")
+
+    def test_admin_is_exempt_from_media_caption_and_media_lock(self):
+        async def run():
+            message = self.make_message(caption="https://example.com")
+            with mock.patch.object(guard_bot, "ensure_group"), \\
+                 mock.patch.object(guard_bot, "get_setting", return_value="1"), \\
+                 mock.patch.object(guard_bot, "is_sender_admin",
+                                   new=mock.AsyncMock(return_value=True)) as is_admin, \\
+                 mock.patch.object(guard_bot, "safe_delete",
+                                   new=mock.AsyncMock()) as delete:
+                await self.handlers["moderate_media"](message)
+                is_admin.assert_awaited_once_with(message)
+                delete.assert_not_awaited()
+        asyncio.run(run())
+
 
 if __name__ == "__main__":
     unittest.main()
