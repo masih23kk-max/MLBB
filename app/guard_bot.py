@@ -391,8 +391,29 @@ def build_dispatcher(bot):
             await message.reply("این کاربر در حال حاضر عضو فعال گروه نیست؛ اخطاری ثبت نشد.")
             return
         reason = (message.get_args() or "بدون توضیح").strip()[:500]
-        add_warning(message.chat.id, target.id, message.from_user.id, reason)
-        total = count_warnings(message.chat.id, target.id)
+        try:
+            add_warning(message.chat.id, target.id, message.from_user.id, reason)
+        except sqlite3.Error:
+            logger.exception(
+                "Could not save warning in chat %s for user %s",
+                message.chat.id, target.id,
+            )
+            await message.reply(
+                "ثبت اخطار به‌دلیل خطای پایگاه‌داده انجام نشد؛ هیچ اخطاری ثبت‌شده اعلام نمی‌شود."
+            )
+            return
+        try:
+            total = count_warnings(message.chat.id, target.id)
+        except sqlite3.Error:
+            logger.exception(
+                "Warning saved but count failed in chat %s for user %s",
+                message.chat.id, target.id,
+            )
+            safe_log_action(message.chat.id, message.from_user.id, target.id, "warn", reason)
+            await message.reply(
+                "اخطار ثبت شد، اما شمارش سوابق به‌دلیل خطای پایگاه‌داده ممکن نشد."
+            )
+            return
         safe_log_action(message.chat.id, message.from_user.id, target.id, "warn", reason)
         limit = int(get_setting(message.chat.id, "warning_limit", "3"))
         response = "به {} اخطار داده شد. تعداد اخطارها: {}/{}.".format(
@@ -433,13 +454,29 @@ def build_dispatcher(bot):
             return
         command = get_normalized_command(message)
         if command == "clearwarns":
-            removed = clear_warnings(message.chat.id, target.id)
+            try:
+                removed = clear_warnings(message.chat.id, target.id)
+            except sqlite3.Error:
+                logger.exception(
+                    "Could not clear warnings in chat %s for user %s",
+                    message.chat.id, target.id,
+                )
+                await message.reply("پاک‌کردن سوابق اخطار به‌دلیل خطای پایگاه‌داده انجام نشد.")
+                return
             safe_log_action(message.chat.id, message.from_user.id, target.id,
                        "clear_warnings", "removed={}".format(removed))
             await message.reply("تعداد {} اخطار از سوابق کاربر پاک شد.".format(removed))
             return
-        total = count_warnings(message.chat.id, target.id)
-        history = get_warning_history(message.chat.id, target.id, limit=5)
+        try:
+            total = count_warnings(message.chat.id, target.id)
+            history = get_warning_history(message.chat.id, target.id, limit=5)
+        except sqlite3.Error:
+            logger.exception(
+                "Could not read warning history in chat %s for user %s",
+                message.chat.id, target.id,
+            )
+            await message.reply("خواندن سوابق اخطار به‌دلیل خطای پایگاه‌داده ممکن نشد.")
+            return
         if not history:
             await message.reply("این کاربر در این گروه اخطاری ندارد.")
             return
