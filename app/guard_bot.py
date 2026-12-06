@@ -168,6 +168,7 @@ def build_dispatcher(bot):
             "/antilink_on و /antilink_off - کنترل لینک‌ها\n"
             "/antispam_on و /antispam_off - کنترل ضداسپم\n"
             "/medialock_on و /medialock_off - محدودیت رسانه‌ها\n"
+            "/welcome_on و /welcome_off - روشن/خاموش کردن خوشامدگویی\n"
             "/wordfilter_on و /wordfilter_off - فیلتر کلمات ممنوعه\n"
             "/addword عبارت و /delword عبارت و /words - مدیریت فهرست کلمات\n"
             "/adfilter_on و /adfilter_off - فیلتر تبلیغات\n"
@@ -218,6 +219,7 @@ def build_dispatcher(bot):
         "guard_on", "guard_off", "antilink_on", "antilink_off",
         "antispam_on", "antispam_off", "medialock_on", "medialock_off", "wordfilter_on", "wordfilter_off",
         "adfilter_on", "adfilter_off", "forwardlock_on", "forwardlock_off",
+        "welcome_on", "welcome_off",
     ])
     async def toggle_settings(message: types.Message):
         if not await require_admin(message):
@@ -232,6 +234,7 @@ def build_dispatcher(bot):
             "wordfilter_": "wordfilter_enabled",
             "adfilter_": "adfilter_enabled",
             "forwardlock_": "forwardlock_enabled",
+            "welcome_": "welcome_enabled",
         }
         key = next(value for prefix, value in prefixes.items()
                    if command.startswith(prefix))
