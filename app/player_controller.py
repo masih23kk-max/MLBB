@@ -98,6 +98,17 @@ class PlayerController:
         await self.reconcile_once()
         return result
 
+    async def shutdown(self):
+        """Leave every group call owned by this controller before disconnect."""
+        for chat_id, previous in list(self._observed.items()):
+            if previous[0] in ("playing", "paused"):
+                try:
+                    await self.calls.leave_call(chat_id)
+                except Exception:
+                    logger.exception("Could not leave group call %s on shutdown", chat_id)
+        self._observed.clear()
+        self._started_at.clear()
+
     async def run(self):
         """Continuously synchronize the database state with Telegram calls."""
         while True:
