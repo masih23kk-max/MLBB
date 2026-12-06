@@ -38,7 +38,11 @@ class AllowedGroupMiddleware(BaseMiddleware):
             raise CancelHandler()
 
         chat = getattr(source, "chat", None)
-        if not chat or not is_allowed_group(chat.id):
+        if (
+            not chat
+            or getattr(chat, "type", None) not in ("group", "supergroup")
+            or not is_allowed_group(chat.id)
+        ):
             chat_id = chat.id if chat else None
             logger.warning(
                 "Ignored Telegram update from non-authorized chat %s",
@@ -47,14 +51,22 @@ class AllowedGroupMiddleware(BaseMiddleware):
             raise CancelHandler()
 
     async def on_process_message(self, message, data):
-        if not message.chat or not is_allowed_group(message.chat.id):
+        if (
+            not message.chat
+            or getattr(message.chat, "type", None) not in ("group", "supergroup")
+            or not is_allowed_group(message.chat.id)
+        ):
             chat_id = message.chat.id if message.chat else None
             logger.warning("Ignored message from non-authorized chat %s", chat_id)
             raise CancelHandler()
 
     async def on_process_my_chat_member(self, update, data):
         chat = getattr(update, "chat", None)
-        if not chat or not is_allowed_group(chat.id):
+        if (
+            not chat
+            or getattr(chat, "type", None) not in ("group", "supergroup")
+            or not is_allowed_group(chat.id)
+        ):
             chat_id = chat.id if chat else None
             logger.warning("Ignored bot-membership update from non-authorized chat %s", chat_id)
             raise CancelHandler()
