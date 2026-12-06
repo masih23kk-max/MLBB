@@ -24,6 +24,7 @@ class GuardModerationCommandTests(unittest.TestCase):
         bot = SimpleNamespace(
             id=999,
             get_chat_member=mock.AsyncMock(),
+            get_chat=mock.AsyncMock(return_value=SimpleNamespace(permissions=None)),
             restrict_chat_member=mock.AsyncMock(),
             ban_chat_member=mock.AsyncMock(),
             unban_chat_member=mock.AsyncMock(),
@@ -88,6 +89,20 @@ class GuardModerationCommandTests(unittest.TestCase):
 
         message.bot.ban_chat_member.assert_not_awaited()
         message.reply.assert_awaited_once()
+
+    def test_unmute_fails_closed_when_group_default_permissions_are_missing(self):
+        target = SimpleNamespace(id=77, is_bot=False, full_name="Member")
+        message = self.make_message("unmute", target)
+        message.bot.get_chat_member.return_value = SimpleNamespace(
+            status="member", is_member=True
+        )
+        message.bot.get_chat.return_value = SimpleNamespace(permissions=None)
+
+        self.run_with_admin("unmute_user", message)
+
+        message.bot.restrict_chat_member.assert_not_awaited()
+        message.reply.assert_awaited_once()
+        self.assertIn("مجوزهای پیش‌فرض", message.reply.await_args.args[0])
 
     def test_unban_refuses_user_who_is_not_banned(self):
         target = SimpleNamespace(id=77, is_bot=False, full_name="Member")
