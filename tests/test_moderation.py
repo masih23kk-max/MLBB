@@ -55,13 +55,26 @@ class BuildUnmutePermissionsTests(unittest.TestCase):
         class PartialDefaults:
             can_send_messages = True
 
-        self.assertEqual(build_unmute_permissions(PartialDefaults()), {
-            "can_send_messages": True,
-            "can_send_media_messages": False,
-            "can_send_polls": False,
-            "can_send_other_messages": False,
-            "can_add_web_page_previews": False,
-        })
+        self.assertIsNone(build_unmute_permissions(PartialDefaults()))
+
+    def test_prefers_modern_granular_media_permissions(self):
+        class ModernDefaults(self.Defaults):
+            can_send_media_messages = None
+            can_send_audios = True
+            can_send_documents = False
+            can_send_photos = True
+            can_send_videos = False
+            can_send_video_notes = True
+            can_send_voice_notes = False
+
+        permissions = build_unmute_permissions(ModernDefaults())
+        self.assertEqual(permissions["can_send_audios"], True)
+        self.assertEqual(permissions["can_send_documents"], False)
+        self.assertEqual(permissions["can_send_photos"], True)
+        self.assertEqual(permissions["can_send_videos"], False)
+        self.assertEqual(permissions["can_send_video_notes"], True)
+        self.assertEqual(permissions["can_send_voice_notes"], False)
+        self.assertNotIn("can_send_media_messages", permissions)
 
 
 if __name__ == "__main__":
