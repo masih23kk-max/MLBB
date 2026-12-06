@@ -292,11 +292,11 @@ def get_volume(chat_id):
 
 
 def set_volume(chat_id, volume):
-    """Save a group's volume percentage from 1 through 200."""
+    """Save a group's volume percentage from 0 through 200."""
     if isinstance(chat_id, bool) or not isinstance(chat_id, int):
         raise ValueError("chat_id must be an integer")
-    if isinstance(volume, bool) or not isinstance(volume, int) or not 1 <= volume <= 200:
-        raise ValueError("volume must be an integer between 1 and 200")
+    if isinstance(volume, bool) or not isinstance(volume, int) or not 0 <= volume <= 200:
+        raise ValueError("volume must be an integer between 0 and 200")
     with get_connection() as connection:
         group = connection.execute(
             "SELECT chat_id FROM groups WHERE chat_id = ?", (chat_id,)
