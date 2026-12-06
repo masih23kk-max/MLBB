@@ -1,8 +1,15 @@
-"""Tests for active-member checks used by warning and mute commands."""
+"""Tests for member status and safe administrator verification."""
+import asyncio
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
-from app.guard_bot import get_moderation_actor_id, is_active_group_member, is_banned_group_member
+from app import guard_bot
+from app.guard_bot import (
+    get_moderation_actor_id,
+    is_active_group_member,
+    is_banned_group_member,
+)
 
 
 class ModerationActorIdTests(unittest.TestCase):
@@ -14,15 +21,13 @@ class ModerationActorIdTests(unittest.TestCase):
         self.assertEqual(get_moderation_actor_id(message), 123)
 
     def test_uses_sender_chat_id_for_channel_posts(self):
-        message = SimpleNamespace(
-            from_user=None,
-            sender_chat=SimpleNamespace(id=-1001),
-        )
+        message = SimpleNamespace(from_user=None, sender_chat=SimpleNamespace(id=-1001))
         self.assertEqual(get_moderation_actor_id(message), -1001)
 
     def test_returns_none_without_an_actor(self):
-        message = SimpleNamespace(from_user=None, sender_chat=None)
-        self.assertIsNone(get_moderation_actor_id(message))
+        self.assertIsNone(get_moderation_actor_id(
+            SimpleNamespace(from_user=None, sender_chat=None)
+        ))
 
 
 class BannedGroupMemberTests(unittest.TestCase):
@@ -30,9 +35,7 @@ class BannedGroupMemberTests(unittest.TestCase):
         self.assertTrue(is_banned_group_member(SimpleNamespace(status="kicked")))
         for status in ("member", "restricted", "left", "administrator", "creator"):
             with self.subTest(status=status):
-                self.assertFalse(is_banned_group_member(
-                    SimpleNamespace(status=status)
-                ))
+                self.assertFalse(is_banned_group_member(SimpleNamespace(status=status)))
 
 
 class ActiveGroupMemberTests(unittest.TestCase):
@@ -53,6 +56,68 @@ class ActiveGroupMemberTests(unittest.TestCase):
                 self.assertFalse(is_active_group_member(
                     SimpleNamespace(status=status, is_member=True)
                 ))
+
+
+class AdminVerificationTests(unittest.TestCase):
+    def test_admin_check_fails_closed_when_telegram_lookup_fails(self):
+        class TelegramUnavailable(Exception):
+            pass
+
+        async def run():
+            message = SimpleNamespace(
+                chat=SimpleNamespace(type="supergroup", id=-1001),
+                from_user=SimpleNamespace(id=55),
+                bot=SimpleNamespace(
+                    get_chat_member=mock.AsyncMock(
+                        side_effect=TelegramUnavailable("offline")
+                    )
+                ),
+            )
+            with mock.patch.object(guard_bot, "TelegramAPIError", TelegramUnavailable):
+                self.assertFalse(await guard_bot.is_group_admin(message))
+
+        asyncio.run(run())
+
+    def test_automatic_filter_skips_deletion_when_admin_lookup_fails(self):
+        class TelegramUnavailable(Exception):
+            pass
+
+        async def run():
+            message = SimpleNamespace(
+                chat=SimpleNamespace(type="supergroup", id=-1001),
+                from_user=SimpleNamespace(id=55),
+                sender_chat=None,
+                bot=SimpleNamespace(
+                    get_chat_member=mock.AsyncMock(
+                        side_effect=TelegramUnavailable("offline")
+                    )
+                ),
+            )
+            with mock.patch.object(guard_bot, "TelegramAPIError", TelegramUnavailable):
+                with self.assertLogs("app.guard_bot", level="WARNING"):
+                    self.assertTrue(await guard_bot.is_sender_admin(message))
+
+        asyncio.run(run())
+
+    def test_anonymous_group_sender_is_exempt_but_other_channel_is_not(self):
+        async def run():
+            bot = SimpleNamespace()
+            group_message = SimpleNamespace(
+                chat=SimpleNamespace(id=-1001),
+                sender_chat=SimpleNamespace(id=-1001),
+                from_user=None,
+                bot=bot,
+            )
+            channel_message = SimpleNamespace(
+                chat=SimpleNamespace(id=-1001),
+                sender_chat=SimpleNamespace(id=-2002),
+                from_user=None,
+                bot=bot,
+            )
+            self.assertTrue(await guard_bot.is_sender_admin(group_message))
+            self.assertFalse(await guard_bot.is_sender_admin(channel_message))
+
+        asyncio.run(run())
 
 
 if __name__ == "__main__":
