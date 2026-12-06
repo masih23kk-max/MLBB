@@ -582,7 +582,7 @@ def build_dispatcher(bot):
             await message.reply("برای سکوت، روی پیام عضو ریپلای کن و مثلاً /mute 10m بفرست.")
             return
         target = message.reply_to_message.from_user
-        if target.is_bot or target.id == message.from_user.id:
+        if is_protected_moderation_target(target, message.from_user.id):
             await message.reply("نمی‌توان این کاربر را بی‌صدا کرد.")
             return
         duration_text = (message.get_args() or "").strip()
@@ -592,7 +592,7 @@ def build_dispatcher(bot):
             return
         try:
             target_member = await message.bot.get_chat_member(message.chat.id, target.id)
-            if target_member.status in ("creator", "administrator"):
+            if is_protected_moderation_target(target, message.from_user.id, target_member):
                 await message.reply("امکان بی‌صدا کردن مدیران گروه وجود ندارد.")
                 return
             if not is_active_group_member(target_member):
