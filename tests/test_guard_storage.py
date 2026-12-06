@@ -60,6 +60,19 @@ class GuardStorageTests(unittest.TestCase):
         self.assertTrue(guard_storage.remove_blocked_word(100, "کلمه ممنوع"))
         self.assertEqual(guard_storage.list_blocked_words(100), [])
 
+    def test_moderation_log_and_stats_are_scoped_to_group(self):
+        guard_storage.ensure_group(100, "Group A")
+        guard_storage.ensure_group(200, "Group B")
+        guard_storage.log_action(100, 9, 55, "mute", "10m")
+        guard_storage.log_action(100, 9, 56, "ban", "permanent")
+        guard_storage.log_action(200, 8, 77, "warn", "reason")
+        self.assertEqual(len(guard_storage.get_moderation_log(100, limit=1)), 1)
+        self.assertEqual(guard_storage.get_moderation_log(100, limit=1)[0]["action"], "ban")
+        stats = guard_storage.get_group_stats(100)
+        self.assertEqual(stats["actions"], 2)
+        self.assertEqual(stats["warnings"], 0)
+        self.assertEqual(stats["blocked_words"], 0)
+
     def test_antispam_detects_repeated_message_for_same_user_and_group(self):
         guard_storage.ensure_group(100, "Group A")
         self.assertIsNone(guard_storage.record_message(100, 55, "hello", now=1000))
