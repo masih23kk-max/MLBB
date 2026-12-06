@@ -68,7 +68,10 @@ async def is_sender_admin(message):
     # Anonymous administrators and messages sent on behalf of a chat/channel
     # must not be treated as ordinary members by moderation filters.
     if message.sender_chat:
-        return True
+        # Anonymous group administrators send on behalf of the group itself.
+        # A different sender_chat may be a channel posting into the group and
+        # must not automatically bypass moderation filters.
+        return message.sender_chat.id == message.chat.id
     if not message.from_user:
         return False
     try:
