@@ -84,19 +84,19 @@ def build_dispatcher(bot):
     @dispatcher.message_handler(commands=["start", "help"])
     async def start_help(message: types.Message):
         await message.answer(
-            "سلام! من MLBB GUARD هستم.\\n\\n"
-            "دستورهای مدیران در گروه:\\n"
-            "/guard_status - نمایش وضعیت محافظت\\n"
-            "/guard_on و /guard_off - روشن/خاموش کردن محافظت\\n"
-            "/antilink_on و /antilink_off - کنترل لینک‌ها\\n"
-            "/antispam_on و /antispam_off - کنترل ضداسپم\\n"
-            "/medialock_on و /medialock_off - محدودیت رسانه‌ها\\n"
-            "/wordfilter_on و /wordfilter_off - فیلتر کلمات ممنوعه\\n"
-            "/addword عبارت و /delword عبارت و /words - مدیریت فهرست کلمات\\n"
-            "/adfilter_on و /adfilter_off - فیلتر تبلیغات\\n"
-            "/warn، /warns، /clearwarns و /warnlimit - مدیریت اخطارها\\n"
-            "/mute 10m و /unmute - سکوت و رفع سکوت با ریپلای\\n"
-            "/ban و /unban - مسدودسازی و رفع مسدودی با ریپلای\\n\\n"
+            "سلام! من MLBB GUARD هستم.\n\n"
+            "دستورهای مدیران در گروه:\n"
+            "/guard_status - نمایش وضعیت محافظت\n"
+            "/guard_on و /guard_off - روشن/خاموش کردن محافظت\n"
+            "/antilink_on و /antilink_off - کنترل لینک‌ها\n"
+            "/antispam_on و /antispam_off - کنترل ضداسپم\n"
+            "/medialock_on و /medialock_off - محدودیت رسانه‌ها\n"
+            "/wordfilter_on و /wordfilter_off - فیلتر کلمات ممنوعه\n"
+            "/addword عبارت و /delword عبارت و /words - مدیریت فهرست کلمات\n"
+            "/adfilter_on و /adfilter_off - فیلتر تبلیغات\n"
+            "/warn، /warns، /clearwarns و /warnlimit - مدیریت اخطارها\n"
+            "/mute 10m و /unmute - سکوت و رفع سکوت با ریپلای\n"
+            "/ban و /unban - مسدودسازی و رفع مسدودی با ریپلای\n\n"
             "برای حذف پیام، ربات باید مجوز Delete messages و برای محدودسازی اعضا مجوز Restrict members داشته باشد."
         )
 
