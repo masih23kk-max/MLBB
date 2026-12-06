@@ -61,13 +61,23 @@ async def require_admin(message):
 
 
 async def is_sender_admin(message):
+    # Anonymous administrators and messages sent on behalf of a chat/channel
+    # must not be treated as ordinary members by moderation filters.
+    if message.sender_chat:
+        return True
     if not message.from_user:
         return False
     try:
         member = await message.bot.get_chat_member(message.chat.id, message.from_user.id)
         return member.status in ("creator", "administrator")
-    except TelegramAPIError:
-        return False
+    except TelegramAPIError as exc:
+        # Fail safely: a temporary Telegram API error must not cause an
+        # administrator's message to be deleted by an automated filter.
+        logger.warning(
+            "Could not verify sender role in chat %s; skipping moderation: %s",
+            message.chat.id, exc,
+        )
+        return True
 
 
 async def safe_delete(message, action, details=""):
