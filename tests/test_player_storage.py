@@ -26,6 +26,30 @@ class PlayerStorageTests(unittest.TestCase):
         database.DATABASE_PATH = self.original_path
         self.temp_dir.cleanup()
 
+    def test_group_volume_defaults_and_is_isolated(self):
+        self.assertEqual(player_storage.get_volume(-1001), 100)
+        self.assertEqual(player_storage.get_volume(-1002), 100)
+        self.assertEqual(player_storage.set_volume(-1001, 70), 70)
+        self.assertEqual(player_storage.get_volume(-1001), 70)
+        self.assertEqual(player_storage.get_volume(-1002), 100)
+
+    def test_group_volume_rejects_out_of_range_values(self):
+        for value in (0, 201, -1, True, "50"):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    player_storage.set_volume(-1001, value)
+
+    def test_group_volume_requires_registered_group(self):
+        with self.assertRaises(ValueError):
+            player_storage.set_volume(-9999, 50)
+
+    def test_playback_state_loader_includes_group_volume(self):
+        player_storage.set_volume(-1001, 85)
+        player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/a.mp3", "Song")
+        player_storage.start_next(-1001)
+        states = player_storage.get_all_playback_states()
+        self.assertEqual(states[0]["volume"], 85)
+
     def test_queue_is_isolated_between_groups(self):
         player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/a.mp3", "Song A")
         player_storage.enqueue(-1002, 20, "video", "https://media.example.test/b.mp3", "Video B")
