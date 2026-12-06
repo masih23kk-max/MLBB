@@ -68,16 +68,27 @@ class PlayerServiceTests(unittest.IsolatedAsyncioTestCase):
         calls = Mock()
         calls.start = AsyncMock()
         await run_service(client, calls, AsyncMock())
-        calls.stop.assert_not_awaited()
         client.disconnect.assert_awaited_once_with()
 
-    async def test_run_service_does_not_stop_engine_if_start_fails(self):
+    async def test_run_service_calls_controller_shutdown(self):
+        client = Mock()
+        client.start = AsyncMock()
+        client.disconnect = AsyncMock()
+        calls = Mock()
+        calls.start = AsyncMock()
+        controller = Mock()
+        controller.run = AsyncMock()
+        controller.shutdown = AsyncMock()
+        await run_service(client, calls, AsyncMock(), controller)
+        controller.shutdown.assert_awaited_once_with()
+        client.disconnect.assert_awaited_once_with()
+
+    async def test_run_service_disconnects_client_if_engine_start_fails(self):
         client = Mock()
         client.start = AsyncMock()
         client.disconnect = AsyncMock()
         calls = Mock()
         calls.start = AsyncMock(side_effect=RuntimeError("start failed"))
-        calls.stop = AsyncMock()
         with self.assertRaises(RuntimeError):
             await run_service(client, calls, AsyncMock())
         client.disconnect.assert_awaited_once_with()
