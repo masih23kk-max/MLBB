@@ -72,6 +72,23 @@ class DatabaseTests(unittest.TestCase):
         self.assertIn("idx_recent_messages_expiry", index_names)
         self.assertIn("idx_recent_messages_duplicate", index_names)
 
+
+    def test_schema_initialization_rolls_back_all_ddl_on_failure(self):
+        with self.assertRaises(database.sqlite3.OperationalError):
+            with database.get_connection() as connection:
+                database._execute_schema(
+                    connection,
+                    "CREATE TABLE should_rollback (id INTEGER);"
+                    "CREATE TABLE should_also_rollback (id INTEGER);"
+                    "THIS IS NOT VALID SQL;",
+                )
+        with database.get_connection() as connection:
+            rows = connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' "
+                "AND name IN ('should_rollback', 'should_also_rollback')"
+            ).fetchall()
+        self.assertEqual(rows, [])
+
     def test_connection_rolls_back_changes_when_operation_fails(self):
         database.initialize_database()
         with self.assertRaises(RuntimeError):
