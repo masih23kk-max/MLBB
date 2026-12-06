@@ -231,6 +231,15 @@ def build_dispatcher(bot):
                 return
             if update.new_chat_member.status in ("member", "administrator"):
                 ensure_group(chat.id, chat.title)
+                logger.info("MLBB GUARD is active in its authorized group %s", chat.id)
+            elif update.new_chat_member.status in ("left", "kicked"):
+                # Keep group settings and moderation history so a later re-add
+                # does not silently reset the owner's configuration.
+                logger.warning(
+                    "MLBB GUARD was removed from its authorized group %s; "
+                    "stored settings and history were retained",
+                    chat.id,
+                )
 
         except sqlite3.Error:
             logger.exception("Could not initialize group after bot membership update in chat %s", update.chat.id)
