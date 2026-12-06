@@ -82,6 +82,8 @@ def clear_warnings(chat_id, user_id):
 
 
 def get_warning_history(chat_id, user_id, limit=5):
+    # Keep caller-controlled limits bounded; SQLite treats LIMIT -1 as unlimited.
+    limit = max(1, min(int(limit), 20))
     with get_connection() as connection:
         rows = connection.execute(
             "SELECT reason, issued_by, created_at FROM user_warnings "
@@ -164,11 +166,13 @@ def remove_blocked_word(chat_id, word):
 
 
 def list_blocked_words(chat_id, limit=100):
+    # Prevent negative LIMIT values from returning the entire table.
+    limit = max(1, min(int(limit), 1000))
     with get_connection() as connection:
         rows = connection.execute(
             "SELECT word FROM blocked_words WHERE chat_id = ? "
             "ORDER BY word COLLATE NOCASE LIMIT ?",
-            (chat_id, int(limit)),
+            (chat_id, limit),
         ).fetchall()
     return [row["word"] for row in rows]
 
