@@ -909,7 +909,11 @@ def main():
     initialize_database()
     bot = Bot(token=GUARD_BOT_TOKEN)
     dispatcher = build_dispatcher(bot)
-    executor.start_polling(dispatcher, skip_updates=True)
+    executor.start_polling(
+        dispatcher,
+        skip_updates=True,
+        allowed_updates=["message", "my_chat_member"],
+    )
 
 
 if __name__ == "__main__":
