@@ -76,3 +76,104 @@ def clear_queue(chat_id):
             "DELETE FROM playback_queue WHERE chat_id = ?", (chat_id,)
         )
         return cursor.rowcount
+
+
+def get_playback_state(chat_id):
+    """Return the current group's playback state, or an idle state."""
+    if isinstance(chat_id, bool) or not isinstance(chat_id, int):
+        raise ValueError("chat_id must be an integer")
+    with get_connection() as connection:
+        row = connection.execute(
+            """SELECT chat_id, status, item_id, requested_by, media_type,
+                      source, title, updated_at
+               FROM playback_state WHERE chat_id = ?""",
+            (chat_id,),
+        ).fetchone()
+        if row is None:
+            return {
+                "chat_id": chat_id, "status": "idle", "item_id": None,
+                "requested_by": None, "media_type": None, "source": None,
+                "title": None, "updated_at": None,
+            }
+        return dict(row)
+
+
+def start_next(chat_id):
+    """Promote the next queued item to current playback, atomically.
+
+    This updates metadata only; no audio/video stream is started.
+    """
+    if isinstance(chat_id, bool) or not isinstance(chat_id, int):
+        raise ValueError("chat_id must be an integer")
+    with get_connection() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        state = connection.execute(
+            "SELECT status FROM playback_state WHERE chat_id = ?", (chat_id,)
+        ).fetchone()
+        if state and state["status"] in ("playing", "paused"):
+            return None
+        row = connection.execute(
+            """SELECT id, chat_id, requested_by, media_type, source, title, created_at
+               FROM playback_queue WHERE chat_id = ? ORDER BY id LIMIT 1""",
+            (chat_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        connection.execute("DELETE FROM playback_queue WHERE id = ?", (row["id"],))
+        connection.execute(
+            """INSERT INTO playback_state
+               (chat_id, status, item_id, requested_by, media_type, source, title,
+                updated_at)
+               VALUES (?, 'playing', ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+               ON CONFLICT(chat_id) DO UPDATE SET
+                 status = 'playing', item_id = excluded.item_id,
+                 requested_by = excluded.requested_by,
+                 media_type = excluded.media_type, source = excluded.source,
+                 title = excluded.title, updated_at = CURRENT_TIMESTAMP""",
+            (chat_id, row["id"], row["requested_by"], row["media_type"],
+             row["source"], row["title"]),
+        )
+        return dict(row)
+
+
+def pause_playback(chat_id):
+    """Mark current playback as paused; return False if nothing is playing."""
+    if isinstance(chat_id, bool) or not isinstance(chat_id, int):
+        raise ValueError("chat_id must be an integer")
+    with get_connection() as connection:
+        cursor = connection.execute(
+            """UPDATE playback_state SET status = 'paused',
+                      updated_at = CURRENT_TIMESTAMP
+               WHERE chat_id = ? AND status = 'playing'""",
+            (chat_id,),
+        )
+        return cursor.rowcount == 1
+
+
+def resume_playback(chat_id):
+    """Mark a paused item as playing; return False if none is paused."""
+    if isinstance(chat_id, bool) or not isinstance(chat_id, int):
+        raise ValueError("chat_id must be an integer")
+    with get_connection() as connection:
+        cursor = connection.execute(
+            """UPDATE playback_state SET status = 'playing',
+                      updated_at = CURRENT_TIMESTAMP
+               WHERE chat_id = ? AND status = 'paused'""",
+            (chat_id,),
+        )
+        return cursor.rowcount == 1
+
+
+def stop_playback(chat_id):
+    """Clear the current item and return to idle without touching the queue."""
+    if isinstance(chat_id, bool) or not isinstance(chat_id, int):
+        raise ValueError("chat_id must be an integer")
+    with get_connection() as connection:
+        cursor = connection.execute(
+            """UPDATE playback_state SET status = 'idle', item_id = NULL,
+                      requested_by = NULL, media_type = NULL, source = NULL,
+                      title = NULL, updated_at = CURRENT_TIMESTAMP
+               WHERE chat_id = ? AND status != 'idle'""",
+            (chat_id,),
+        )
+        return cursor.rowcount == 1
