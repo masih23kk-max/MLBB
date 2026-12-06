@@ -1,43 +1,37 @@
 # MLBB
 
-MLBB is a Telegram bot project with two independent bots sharing a small common core:
+MLBB is a Telegram bot project with two independent bots sharing a common core:
 
 - **MLBB GUARD** — group moderation and safety.
-- **MLBB PLAYER** — group voice/video chat media playback (planned; not yet implemented).
+- **MLBB PLAYER** — group voice/video chat media playback (planned; not implemented).
 
-## Project status
+## Current implementation
 
-This repository currently contains the initial Python scaffold only. The moderation rules, persistent settings UI, queues, and live media streaming are not implemented yet. In particular, ordinary Telegram Bot API polling does **not** provide live voice-chat/video-chat streaming by itself; that part requires a separately designed and tested implementation.
+- Shared SQLite schema and per-group persistent settings.
+- GUARD group registration, welcome messages, admin-only status/toggle commands, reply-based warnings, and optional link deletion.
+- Link deletion is disabled by default. Enable it with `/antilink_on` after making the bot an administrator with delete-message permission.
+- The moderation implementation is an early MVP, not a complete anti-spam/security product. Test it in a private group before using it in a live community.
+- PLAYER currently has only its independent startup scaffold. Telegram Bot API polling alone does not provide live voice/video-chat streaming; that feature needs a separately designed and end-to-end tested implementation.
 
-## Requirements
+## Requirements and setup
 
 - Python 3.8+
-- Telegram bot tokens created with [@BotFather](https://t.me/BotFather)
-- Dependencies in `requirements.txt`
+- Install dependencies: `pip install -r requirements.txt`
+- Copy `.env.example` to `.env` and set `GUARD_BOT_TOKEN` and/or `PLAYER_BOT_TOKEN` locally. Never commit real tokens.
+- Start GUARD: `python -m app.guard_bot`
+- Start PLAYER: `python -m app.player_bot`
 
-## Setup
+Both bots use the shared SQLite database configured by `DATABASE_PATH`.
 
-1. Create a virtual environment.
-2. Install dependencies: `pip install -r requirements.txt`
-3. Copy `.env.example` to `.env`.
-4. Put each bot token in its matching environment variable. Keep `.env` private; never commit real tokens.
-5. Start one bot at a time:
+## GUARD commands
 
-   - GUARD: `python -m app.guard_bot`
-   - PLAYER: `python -m app.player_bot`
+- `/guard_status` — show group settings (admins only).
+- `/guard_on`, `/guard_off` — enable or disable moderation (admins only).
+- `/antilink_on`, `/antilink_off` — enable or disable link deletion (admins only).
+- Reply to a member's message with `/warn [reason]` to record a warning (admins only).
 
-Both bots use the same SQLite database path configured by `DATABASE_PATH`.
+The bot must be an administrator with permission to delete messages for link removal to work. Group admins are exempt from link deletion.
 
-## Configuration
+## Development
 
-See `.env.example`. The two bot tokens are independent:
-- `GUARD_BOT_TOKEN`
-- `PLAYER_BOT_TOKEN`
-
-## Development principles
-
-- Keep GUARD and PLAYER independently runnable.
-- Put shared configuration and persistence in the common core.
-- Never log bot tokens or other secrets.
-- Validate permissions before performing moderation actions.
-- Do not advertise voice/video playback as available until it has been implemented and tested end-to-end.
+Run tests with `python -m unittest discover -s tests -v`.
