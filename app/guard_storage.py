@@ -130,18 +130,20 @@ def record_message(chat_id, user_id, content, now=None):
         # Acquire SQLite's write reservation before reading the recent-message
         # window, so concurrent updates cannot evaluate the same stale count.
         connection.execute("BEGIN IMMEDIATE")
+        # Discard stale rows and future timestamps after a system-clock correction.
         connection.execute(
-            "DELETE FROM recent_messages WHERE created_at < ?", (now - 60,)
+            "DELETE FROM recent_messages WHERE created_at < ? OR created_at > ?",
+            (now - 60, now),
         )
         duplicate = connection.execute(
             "SELECT 1 FROM recent_messages WHERE chat_id = ? AND user_id = ? "
-            "AND fingerprint = ? AND created_at >= ? LIMIT 1",
-            (chat_id, user_id, fingerprint, now - 30),
+            "AND fingerprint = ? AND created_at BETWEEN ? AND ? LIMIT 1",
+            (chat_id, user_id, fingerprint, now - 30, now),
         ).fetchone()
         count = connection.execute(
             "SELECT COUNT(*) AS total FROM recent_messages "
-            "WHERE chat_id = ? AND user_id = ? AND created_at >= ?",
-            (chat_id, user_id, now - 10),
+            "WHERE chat_id = ? AND user_id = ? AND created_at BETWEEN ? AND ?",
+            (chat_id, user_id, now - 10, now),
         ).fetchone()["total"]
         connection.execute(
             "INSERT INTO recent_messages "
