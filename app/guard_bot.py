@@ -229,12 +229,12 @@ def build_dispatcher(bot):
             ensure_group(message.chat.id, message.chat.title)
             values = {
                 "محافظت": get_setting(message.chat.id, "guard_enabled", "1"),
-            "ضدلینک": get_setting(message.chat.id, "antilink_enabled", "0"),
-            "ضداسپم": get_setting(message.chat.id, "antispam_enabled", "0"),
-            "قفل رسانه": get_setting(message.chat.id, "medialock_enabled", "0"),
-            "فیلتر کلمات": get_setting(message.chat.id, "wordfilter_enabled", "0"),
-            "فیلتر تبلیغات": get_setting(message.chat.id, "adfilter_enabled", "0"),
-            "قفل فوروارد": get_setting(message.chat.id, "forwardlock_enabled", "0"),
+                "ضدلینک": get_setting(message.chat.id, "antilink_enabled", "0"),
+                "ضداسپم": get_setting(message.chat.id, "antispam_enabled", "0"),
+                "قفل رسانه": get_setting(message.chat.id, "medialock_enabled", "0"),
+                "فیلتر کلمات": get_setting(message.chat.id, "wordfilter_enabled", "0"),
+                "فیلتر تبلیغات": get_setting(message.chat.id, "adfilter_enabled", "0"),
+                "قفل فوروارد": get_setting(message.chat.id, "forwardlock_enabled", "0"),
                 "خوشامدگویی": get_setting(message.chat.id, "welcome_enabled", "1"),
             }
         except sqlite3.Error:
@@ -443,7 +443,12 @@ def build_dispatcher(bot):
     async def set_warning_limit(message: types.Message):
         if not await require_admin(message):
             return
-        ensure_group(message.chat.id, message.chat.title)
+        try:
+            ensure_group(message.chat.id, message.chat.title)
+        except sqlite3.Error:
+            logger.exception("Could not initialize warning settings for chat %s", message.chat.id)
+            await message.reply("تنظیم سقف اخطار به‌دلیل خطای پایگاه‌داده انجام نشد.")
+            return
         try:
             limit = int((message.get_args() or "").strip())
         except (TypeError, ValueError):
@@ -452,7 +457,12 @@ def build_dispatcher(bot):
         if limit < 2 or limit > 10:
             await message.reply("سقف اخطار باید عددی بین ۲ تا ۱۰ باشد.")
             return
-        set_setting(message.chat.id, "warning_limit", str(limit))
+        try:
+            set_setting(message.chat.id, "warning_limit", str(limit))
+        except (sqlite3.Error, ValueError):
+            logger.exception("Could not save warning limit for chat %s", message.chat.id)
+            await message.reply("ذخیره سقف اخطار انجام نشد؛ مقدار قبلی حفظ شد.")
+            return
         safe_log_action(message.chat.id, message.from_user.id, None,
                    "set_warning_limit", str(limit))
         await message.reply("سقف اخطار این گروه روی {} تنظیم شد.".format(limit))
