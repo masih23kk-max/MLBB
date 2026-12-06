@@ -182,5 +182,22 @@ class GuardStorageTests(unittest.TestCase):
         )
 
 
+    def test_ensuring_existing_group_preserves_settings_and_updates_title(self):
+        guard_storage.ensure_group(100, "Old title")
+        guard_storage.set_setting(100, "antilink_enabled", "1")
+        guard_storage.ensure_group(100, "Updated title")
+        self.assertEqual(guard_storage.get_setting(100, "antilink_enabled"), "1")
+        with database.get_connection() as connection:
+            row = connection.execute(
+                "SELECT title FROM groups WHERE chat_id = ?", (100,)
+            ).fetchone()
+        self.assertEqual(row["title"], "Updated title")
+
+    def test_blocked_word_uniqueness_is_case_and_normalization_safe(self):
+        guard_storage.ensure_group(100, "Group A")
+        self.assertTrue(guard_storage.add_blocked_word(100, "TestWord", 9))
+        self.assertFalse(guard_storage.add_blocked_word(100, "testword", 9))
+        self.assertEqual(guard_storage.list_blocked_words(100), ["TestWord"])
+
 if __name__ == "__main__":
     unittest.main()
