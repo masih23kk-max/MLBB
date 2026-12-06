@@ -4,6 +4,10 @@
 !.env.example
 *.token
 
+# Telegram MTProto authorization sessions (highly sensitive)
+*.session
+*.session-journal
+
 # Python
 __pycache__/
 *.py[cod]
