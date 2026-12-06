@@ -171,6 +171,24 @@ class AllowedGroupTests(unittest.TestCase):
             with self.assertRaises(CancelHandler):
                 asyncio.run(middleware.on_pre_process_update(update, {}))
 
+    def test_membership_hook_rejects_non_group_chat(self):
+        middleware = group_access.AllowedGroupMiddleware()
+        update = SimpleNamespace(
+            chat=SimpleNamespace(id=-1001234567890, type="channel")
+        )
+        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
+            with self.assertRaises(CancelHandler):
+                asyncio.run(middleware.on_process_my_chat_member(update, {}))
+
+    def test_membership_hook_rejects_another_group(self):
+        middleware = group_access.AllowedGroupMiddleware()
+        update = SimpleNamespace(
+            chat=SimpleNamespace(id=-1009876543210, type="supergroup")
+        )
+        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
+            with self.assertRaises(CancelHandler):
+                asyncio.run(middleware.on_process_my_chat_member(update, {}))
+
     def test_authorized_membership_update_passes(self):
         middleware = group_access.AllowedGroupMiddleware()
         chat = SimpleNamespace(id=-1001234567890, type="supergroup")
