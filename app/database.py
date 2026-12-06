@@ -77,6 +77,8 @@ def initialize_database():
 
     CREATE INDEX IF NOT EXISTS idx_recent_messages_lookup
         ON recent_messages(chat_id, user_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_recent_messages_duplicate
+        ON recent_messages(chat_id, user_id, fingerprint, created_at);
     CREATE INDEX IF NOT EXISTS idx_recent_messages_expiry
         ON recent_messages(created_at);
 
