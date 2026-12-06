@@ -9,7 +9,7 @@ from aiogram.utils.exceptions import BadRequest, TelegramAPIError
 from app.config import GUARD_BOT_TOKEN, LOG_LEVEL
 from app.database import initialize_database
 from app.moderation import parse_duration
-from app.guard_filters import contains_blocked_word, is_advertisement
+from app.guard_filters import contains_blocked_word, is_advertisement, is_forwarded_message
 from app.guard_storage import (
     add_warning,
     add_blocked_word,
@@ -128,6 +128,7 @@ def build_dispatcher(bot):
             "قفل رسانه": get_setting(message.chat.id, "medialock_enabled", "0"),
             "فیلتر کلمات": get_setting(message.chat.id, "wordfilter_enabled", "0"),
             "فیلتر تبلیغات": get_setting(message.chat.id, "adfilter_enabled", "0"),
+            "قفل فوروارد": get_setting(message.chat.id, "forwardlock_enabled", "0"),
             "خوشامدگویی": get_setting(message.chat.id, "welcome_enabled", "1"),
         }
         await message.reply(
@@ -139,7 +140,7 @@ def build_dispatcher(bot):
     @dispatcher.message_handler(commands=[
         "guard_on", "guard_off", "antilink_on", "antilink_off",
         "antispam_on", "antispam_off", "medialock_on", "medialock_off", "wordfilter_on", "wordfilter_off",
-        "adfilter_on", "adfilter_off",
+        "adfilter_on", "adfilter_off", "forwardlock_on", "forwardlock_off",
     ])
     async def toggle_settings(message: types.Message):
         if not await require_admin(message):
@@ -153,6 +154,7 @@ def build_dispatcher(bot):
             "medialock_": "medialock_enabled",
             "wordfilter_": "wordfilter_enabled",
             "adfilter_": "adfilter_enabled",
+            "forwardlock_": "forwardlock_enabled",
         }
         key = next(value for prefix, value in prefixes.items()
                    if command.startswith(prefix))
@@ -408,6 +410,9 @@ def build_dispatcher(bot):
         if await is_sender_admin(message):
             return
         text_value = message.text or ""
+        if get_setting(message.chat.id, "forwardlock_enabled", "0") == "1" and is_forwarded_message(message):
+            await safe_delete(message, "delete_forwarded", "forward lock enabled")
+            return
         if get_setting(message.chat.id, "wordfilter_enabled", "0") == "1":
             matched_word = contains_blocked_word(text_value, get_blocked_words(message.chat.id))
             if matched_word:
@@ -430,6 +435,9 @@ def build_dispatcher(bot):
             return
         ensure_group(message.chat.id, message.chat.title)
         if get_setting(message.chat.id, "guard_enabled", "1") != "1":
+            return
+        if get_setting(message.chat.id, "forwardlock_enabled", "0") == "1" and is_forwarded_message(message):
+            await safe_delete(message, "delete_forwarded", "forward lock enabled")
             return
         if get_setting(message.chat.id, "medialock_enabled", "0") != "1":
             return
