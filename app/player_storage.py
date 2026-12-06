@@ -224,9 +224,12 @@ def get_all_playback_states():
     """Return saved playback states for all groups, including idle groups."""
     with get_connection() as connection:
         rows = connection.execute(
-            """SELECT chat_id, status, item_id, requested_by, media_type,
-                      source, title, updated_at
-               FROM playback_state ORDER BY chat_id"""
+            """SELECT s.chat_id, s.status, s.item_id, s.requested_by,
+                      s.media_type, s.source, s.title, s.updated_at,
+                      COALESCE(v.volume, 100) AS volume
+               FROM playback_state AS s
+               LEFT JOIN playback_volume AS v ON v.chat_id = s.chat_id
+               ORDER BY s.chat_id"""
         ).fetchall()
         return [dict(row) for row in rows]
 
@@ -274,3 +277,37 @@ def advance_after_end(chat_id, expected_item_id):
              row["title"], chat_id),
         )
         return dict(row)
+
+
+
+def get_volume(chat_id):
+    """Return a group volume level, defaulting to 100 percent."""
+    if isinstance(chat_id, bool) or not isinstance(chat_id, int):
+        raise ValueError("chat_id must be an integer")
+    with get_connection() as connection:
+        row = connection.execute(
+            "SELECT volume FROM playback_volume WHERE chat_id = ?", (chat_id,)
+        ).fetchone()
+        return row["volume"] if row else 100
+
+
+def set_volume(chat_id, volume):
+    """Save a group's volume percentage from 1 through 200."""
+    if isinstance(chat_id, bool) or not isinstance(chat_id, int):
+        raise ValueError("chat_id must be an integer")
+    if isinstance(volume, bool) or not isinstance(volume, int) or not 1 <= volume <= 200:
+        raise ValueError("volume must be an integer between 1 and 200")
+    with get_connection() as connection:
+        group = connection.execute(
+            "SELECT chat_id FROM groups WHERE chat_id = ?", (chat_id,)
+        ).fetchone()
+        if group is None:
+            raise ValueError("group is not registered")
+        connection.execute(
+            """INSERT INTO playback_volume (chat_id, volume, updated_at)
+               VALUES (?, ?, CURRENT_TIMESTAMP)
+               ON CONFLICT(chat_id) DO UPDATE SET
+                 volume = excluded.volume, updated_at = CURRENT_TIMESTAMP""",
+            (chat_id, volume),
+        )
+        return volume
