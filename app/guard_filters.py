@@ -36,3 +36,14 @@ def is_advertisement(message):
         return False
     normalized = normalize_text(text)
     return any(normalize_text(term) in normalized for term in PROMOTION_TERMS)
+
+
+
+def is_forwarded_message(message):
+    """Support the forwarding metadata exposed by aiogram 2.x."""
+    return bool(
+        getattr(message, "forward_date", None)
+        or getattr(message, "forward_from", None)
+        or getattr(message, "forward_from_chat", None)
+        or getattr(message, "forward_sender_name", None)
+    )
