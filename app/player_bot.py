@@ -280,7 +280,11 @@ def main():
     initialize_database()
     bot = Bot(token=PLAYER_BOT_TOKEN)
     dispatcher = build_dispatcher(bot)
-    executor.start_polling(dispatcher, skip_updates=True)
+    executor.start_polling(
+        dispatcher,
+        skip_updates=True,
+        allowed_updates=["message"],
+    )
 
 
 if __name__ == "__main__":
