@@ -58,7 +58,7 @@ Both bots use the shared SQLite database configured by `DATABASE_PATH`.
 - Reply with `/unmute` to restore the group's current default member permissions. If Telegram does not return those defaults, the bot refuses to unmute rather than granting unrestricted access. This restores group defaults; it does not preserve a separate custom restriction that the member had before being muted.
 - Reply to a member's message with `/ban` to permanently ban them, or reply to an old message from a banned member with `/unban` to allow them to rejoin. Unban does not add the user automatically; they must use a group invite link.
 
-Only group admins can use moderation commands. The bot must have Telegram's **Restrict members** permission for mute/unmute/ban/unban and **Delete messages** permission for deletion features. Bots and group admins cannot be muted. Successful moderation actions are recorded in the group moderation log. If audit logging fails after Telegram has already completed an action, the bot records the local database error and does not misreport the Telegram action as failed.
+Only group admins can use moderation commands. The bot must have Telegram's **Restrict members** permission for mute/unmute/ban/unban and **Delete messages** permission for deletion features. Bots, the acting moderator, the group owner, and group administrators are rejected as targets for warning, mute, ban, and unban actions. Successful moderation actions are recorded in the group moderation log. If audit logging fails after Telegram has already completed an action, the bot records the local database error and does not misreport the Telegram action as failed.
 
 ## Development
 
