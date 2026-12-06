@@ -74,6 +74,13 @@ def get_moderation_actor_id(message):
         return message.sender_chat.id
     return None
 
+def get_normalized_command(message):
+    """Return a command name without its slash or optional bot username."""
+    command = message.get_command() or ""
+    return command.split("@", 1)[0].lstrip("/").lower()
+
+
+
 
 
 def get_bot_permission_status(member):
@@ -226,7 +233,7 @@ def build_dispatcher(bot):
         if not await require_admin(message):
             return
         ensure_group(message.chat.id, message.chat.title)
-        command = message.get_command().lower()
+        command = get_normalized_command(message)
         prefixes = {
             "guard_": "guard_enabled",
             "antilink_": "antilink_enabled",
@@ -405,8 +412,8 @@ def build_dispatcher(bot):
         if target.is_bot:
             await message.reply("برای ربات‌ها سابقه اخطار نمایش داده نمی‌شود.")
             return
-        command = message.get_command().lower()
-        if command == "/clearwarns":
+        command = get_normalized_command(message)
+        if command == "clearwarns":
             removed = clear_warnings(message.chat.id, target.id)
             safe_log_action(message.chat.id, message.from_user.id, target.id,
                        "clear_warnings", "removed={}".format(removed))
@@ -576,8 +583,8 @@ def build_dispatcher(bot):
         if not await require_admin(message):
             return
         ensure_group(message.chat.id, message.chat.title)
-        command = message.get_command().lower()
-        if command == "/words":
+        command = get_normalized_command(message)
+        if command == "words":
             words = list_blocked_words(message.chat.id)
             if not words:
                 await message.reply("فهرست کلمات ممنوعه این گروه خالی است.")
@@ -588,7 +595,7 @@ def build_dispatcher(bot):
         if not word or len(word) > 60:
             await message.reply("یک کلمه یا عبارت تا ۶۰ نویسه وارد کن. نمونه: /addword کلمه")
             return
-        if command == "/addword":
+        if command == "addword":
             added = add_blocked_word(message.chat.id, word, message.from_user.id)
             if added:
                 safe_log_action(message.chat.id, message.from_user.id, None, "add_blocked_word", word)
