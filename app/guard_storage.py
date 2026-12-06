@@ -172,3 +172,33 @@ def list_blocked_words(chat_id, limit=100):
 
 def get_blocked_words(chat_id):
     return list_blocked_words(chat_id, limit=1000)
+
+
+
+def get_moderation_log(chat_id, limit=10):
+    """Return recent moderation events for one group."""
+    with get_connection() as connection:
+        rows = connection.execute(
+            "SELECT actor_id, target_user_id, action, details, created_at "
+            "FROM moderation_logs WHERE chat_id = ? ORDER BY id DESC LIMIT ?",
+            (chat_id, max(1, min(int(limit), 20))),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def get_group_stats(chat_id):
+    """Return counts from MLBB's own records, not live Telegram membership."""
+    with get_connection() as connection:
+        warnings = connection.execute(
+            "SELECT COUNT(*) AS total FROM user_warnings WHERE chat_id = ?",
+            (chat_id,),
+        ).fetchone()["total"]
+        actions = connection.execute(
+            "SELECT COUNT(*) AS total FROM moderation_logs WHERE chat_id = ?",
+            (chat_id,),
+        ).fetchone()["total"]
+        blocked = connection.execute(
+            "SELECT COUNT(*) AS total FROM blocked_words WHERE chat_id = ?",
+            (chat_id,),
+        ).fetchone()["total"]
+    return {"warnings": warnings, "actions": actions, "blocked_words": blocked}
