@@ -1,6 +1,7 @@
 """Bridge saved PLAYER commands to the live PyTgCalls engine."""
 import asyncio
 import logging
+import time
 
 from app import player_storage
 from app.player_engine import play_source
@@ -20,6 +21,8 @@ class PlayerController:
         self.advance_func = advance_func or player_storage.advance_after_end
         self.interval = max(0.25, float(interval))
         self._observed = {}
+        self._started_at = {}
+        self.stream_transition_guard = 1.5
 
     async def reconcile_once(self):
         """Apply the latest saved state for every group to the call engine."""
@@ -40,6 +43,10 @@ class PlayerController:
                         logger.error("Group %s has incomplete current-item metadata", chat_id)
                         continue
                     if previous is None or previous_status == "idle" or previous_item_id != item_id:
+                        # PyTgCalls stream-end updates contain the chat ID, not
+                        # the ended item ID. Briefly suppress transition events
+                        # so an old stream cannot skip the newly-started item.
+                        self._started_at[chat_id] = time.monotonic()
                         await play_source(self.calls, chat_id, state["source"])
                     elif previous_status == "paused":
                         await self.calls.resume(chat_id)
@@ -70,10 +77,16 @@ class PlayerController:
                     except Exception:
                         logger.exception("Could not leave removed group call %s", chat_id)
                 self._observed.pop(chat_id, None)
+                self._started_at.pop(chat_id, None)
 
     async def handle_stream_end(self, chat_id):
         """Advance the queue only if this event belongs to the current item."""
         previous = self._observed.get(chat_id)
+        started_at = self._started_at.get(chat_id)
+        if (started_at is not None
+                and time.monotonic() - started_at < self.stream_transition_guard):
+            logger.info("Ignoring possible stale stream-end event for chat %s", chat_id)
+            return False
         if previous is None or previous[0] != "playing" or previous[1] is None:
             await self.reconcile_once()
             return False
