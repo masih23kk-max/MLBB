@@ -34,6 +34,7 @@ Both bots use the shared SQLite database configured by `DATABASE_PATH`.
 ## GUARD commands
 
 - `/guard_status` — show group settings (admins only).
+- `/guard_permissions` — inspect whether the bot is an administrator and has delete/restrict permissions (admins only).
 - `/guard_stats` — show counts from the bot own moderation records and enabled filters (admins only; not a live Telegram member count).
 - `/modlog 10` — show the latest 1–20 moderation log entries for this group (admins only).
 - `/guard_on`, `/guard_off` — enable or disable moderation (admins only).
