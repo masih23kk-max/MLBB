@@ -67,11 +67,13 @@ async def require_admin(message):
 
 
 def get_moderation_actor_id(message):
-    """Return a stable user or sender-chat ID for moderation history."""
-    if message.from_user:
-        return message.from_user.id
+    """Return the originating sender-chat ID, or the user's ID, for history."""
+    # Telegram may attach a compatibility from_user to channel/anonymous posts.
+    # sender_chat is the actual origin and must take precedence when present.
     if message.sender_chat:
         return message.sender_chat.id
+    if message.from_user:
+        return message.from_user.id
     return None
 
 def get_normalized_command(message):
