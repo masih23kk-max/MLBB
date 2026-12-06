@@ -146,6 +146,45 @@ class GuardHandlerTests(unittest.TestCase):
                 delete.assert_not_awaited()
         asyncio.run(run())
 
+    def test_welcome_handler_registers_group_and_welcomes_human_members(self):
+        async def run():
+            dispatcher = guard_bot.build_dispatcher(
+                Bot(token="123456:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi")
+            )
+            handler = next(
+                item.callback for item in dispatcher.message_handlers.handlers
+                if item.callback.__name__ == "new_members"
+            )
+            human = SimpleNamespace(is_bot=False, full_name="Test User")
+            bot_user = SimpleNamespace(is_bot=True, full_name="Another Bot")
+            message = self.make_message(new_chat_members=[human, bot_user])
+            message.reply = mock.AsyncMock()
+            with mock.patch.object(guard_bot, "ensure_group") as ensure, \
+                 mock.patch.object(guard_bot, "get_setting", return_value="1"):
+                await handler(message)
+                ensure.assert_called_once_with(-100123, "Test")
+                message.reply.assert_awaited_once_with("خوش اومدی Test User! 🌱")
+        asyncio.run(run())
+
+    def test_welcome_handler_stays_silent_when_disabled(self):
+        async def run():
+            dispatcher = guard_bot.build_dispatcher(
+                Bot(token="123456:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi")
+            )
+            handler = next(
+                item.callback for item in dispatcher.message_handlers.handlers
+                if item.callback.__name__ == "new_members"
+            )
+            message = self.make_message(
+                new_chat_members=[SimpleNamespace(is_bot=False, full_name="Test User")]
+            )
+            message.reply = mock.AsyncMock()
+            with mock.patch.object(guard_bot, "ensure_group"), \
+                 mock.patch.object(guard_bot, "get_setting", return_value="0"):
+                await handler(message)
+                message.reply.assert_not_awaited()
+        asyncio.run(run())
+
 
 if __name__ == "__main__":
     unittest.main()
