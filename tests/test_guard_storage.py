@@ -80,6 +80,14 @@ class GuardStorageTests(unittest.TestCase):
                          "duplicate")
         self.assertIsNone(guard_storage.record_message(200, 55, "hello", now=1005))
 
+    def test_antispam_normalizes_arabic_persian_letter_variants(self):
+        guard_storage.ensure_group(100, "Group A")
+        self.assertIsNone(guard_storage.record_message(100, 55, "علي", now=1500))
+        self.assertEqual(
+            guard_storage.record_message(100, 55, "علی", now=1505),
+            "duplicate",
+        )
+
     def test_antispam_detects_message_flood(self):
         guard_storage.ensure_group(100, "Group A")
         for index in range(6):
