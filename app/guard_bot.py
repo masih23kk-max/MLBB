@@ -329,14 +329,14 @@ def build_dispatcher(bot):
             ensure_group(message.chat.id, message.chat.title)
             stats = get_group_stats(message.chat.id)
             settings = {
-            "محافظت کلی": "guard_enabled",
-            "ضدلینک": "antilink_enabled",
-            "ضداسپم": "antispam_enabled",
-            "قفل رسانه": "medialock_enabled",
-            "فیلتر کلمات": "wordfilter_enabled",
-            "فیلتر تبلیغات": "adfilter_enabled",
-            "قفل فوروارد": "forwardlock_enabled",
-        }
+                "محافظت کلی": "guard_enabled",
+                "ضدلینک": "antilink_enabled",
+                "ضداسپم": "antispam_enabled",
+                "قفل رسانه": "medialock_enabled",
+                "فیلتر کلمات": "wordfilter_enabled",
+                "فیلتر تبلیغات": "adfilter_enabled",
+                "قفل فوروارد": "forwardlock_enabled",
+            }
             active = [
                 name for name, key in settings.items()
                 if get_setting(message.chat.id, key, "0") == "1"
