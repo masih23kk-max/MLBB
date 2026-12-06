@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from app.guard_bot import (
     is_active_group_member,
     is_banned_group_member,
+    get_bot_permission_status,
     is_protected_moderation_target,
 )
 
@@ -36,6 +37,28 @@ class ProtectedModerationTargetTests(unittest.TestCase):
         self.assertFalse(
             is_protected_moderation_target(target, actor_id=10, member=member)
         )
+
+
+class BotPermissionStatusTests(unittest.TestCase):
+    def test_reports_required_moderation_permissions(self):
+        member = SimpleNamespace(
+            status="administrator",
+            can_delete_messages=True,
+            can_restrict_members=False,
+        )
+        self.assertEqual(get_bot_permission_status(member), {
+            "is_admin": True,
+            "can_delete_messages": True,
+            "can_restrict_members": False,
+        })
+
+    def test_missing_permissions_are_treated_as_not_granted(self):
+        member = SimpleNamespace(status="member")
+        self.assertEqual(get_bot_permission_status(member), {
+            "is_admin": False,
+            "can_delete_messages": False,
+            "can_restrict_members": False,
+        })
 
 
 class TelegramMembershipStateTests(unittest.TestCase):
