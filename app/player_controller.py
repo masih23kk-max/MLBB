@@ -4,6 +4,7 @@ import logging
 import time
 
 from app import player_storage
+from app.group_access import is_allowed_group
 from app.player_engine import play_source
 
 
@@ -32,6 +33,9 @@ class PlayerController:
         for state in states:
             chat_id = state["chat_id"]
             current_chat_ids.add(chat_id)
+            if not is_allowed_group(chat_id):
+                logger.error("Ignoring playback state for non-authorized chat %s", chat_id)
+                continue
             status = state["status"]
             item_id = state["item_id"]
             previous = self._observed.get(chat_id)
@@ -97,6 +101,9 @@ class PlayerController:
 
     async def handle_stream_end(self, chat_id):
         """Advance the queue only if this event belongs to the current item."""
+        if not is_allowed_group(chat_id):
+            logger.warning("Ignoring stream-end event for non-authorized chat %s", chat_id)
+            return False
         previous = self._observed.get(chat_id)
         started_at = self._started_at.get(chat_id)
         if (started_at is not None
@@ -117,6 +124,8 @@ class PlayerController:
     async def shutdown(self):
         """Leave every group call owned by this controller before disconnect."""
         for chat_id, previous in list(self._observed.items()):
+            if not is_allowed_group(chat_id):
+                continue
             if previous[0] in ("playing", "paused"):
                 try:
                     await self.calls.leave_call(chat_id)
