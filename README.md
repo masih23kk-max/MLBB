@@ -1,6 +1,8 @@
 # MLBB
 
-MLBB is a Telegram bot project with two independent bots sharing a common core:
+MLBB is a private Telegram bot project with two independent bots sharing a common core. Both bots are restricted to one explicitly configured group; they are not intended for public or multi-group use.
+
+- Set `ALLOWED_GROUP_ID` in the local `.env` to the negative numeric ID of your private group. Both bots refuse to start if it is missing, and updates from every other chat are silently ignored. The PLAYER playback controller also loads saved playback state for that one group only.
 
 - **MLBB GUARD** — group moderation and safety.
 - **MLBB PLAYER** — queue management is implemented; live group-call streaming is being integrated as an optional MTProto/WebRTC component.
@@ -26,7 +28,7 @@ MLBB is a Telegram bot project with two independent bots sharing a common core:
 
 - Python 3.8+ for the base GUARD and queue-management runtime. Optional live streaming requires Python 3.10+ on a supported operating system. Python 3.10 requires Windows 8.1 or newer; Windows 7 must stay on Python 3.8, so run the live-call engine on a supported Linux server or a newer Windows machine.
 - Install dependencies: `pip install -r requirements.txt`
-- Copy `.env.example` to `.env` and set `GUARD_BOT_TOKEN` and/or `PLAYER_BOT_TOKEN` locally. Never commit real tokens.
+- Copy `.env.example` to `.env` and set `ALLOWED_GROUP_ID` to your private group's numeric ID, then set `GUARD_BOT_TOKEN` and/or `PLAYER_BOT_TOKEN` locally. Never commit real tokens. Until the group ID is configured, both bots deny all group activity.
 - Start GUARD: `python -m app.guard_bot`
 - Start PLAYER queue commands: `python -m app.player_bot`
 - Optional live-call service (Python 3.10+ only): `pip install -r requirements-player.txt`, set `PLAYER_API_ID` and `PLAYER_API_HASH` in `.env`, then run `python -m app.player_service`. Complete any first-time Telegram login prompt in the local terminal. Keep `data/mlbb_player.session` private; never share or commit it.
