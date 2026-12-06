@@ -106,7 +106,7 @@ def build_dispatcher(bot):
             await message.reply("خواندن صف ممکن نشد؛ دوباره تلاش کن.")
             return
         if not items:
-            await message.reply("صف انتظار خالی است؛ وضعیت مورد جاری پاک شد.")
+            await message.reply("صف این گروه خالی است.")
             return
         lines = [
             "{}. [{}] {} (درخواست‌دهنده: {})".format(
@@ -128,7 +128,7 @@ def build_dispatcher(bot):
             await message.reply("ردکردن مورد صف ممکن نشد؛ خطای پایگاه‌داده.")
             return
         if item is None:
-            await message.reply("صف این گروه خالی است.")
+            await message.reply("صف انتظار خالی است؛ وضعیت مورد جاری پاک شد.")
         else:
             await message.reply(
                 "مورد جاری به این مورد بعدی تغییر کرد: {}\n"
