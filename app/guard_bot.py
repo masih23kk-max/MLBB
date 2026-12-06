@@ -64,6 +64,15 @@ async def require_admin(message):
     return True
 
 
+def get_moderation_actor_id(message):
+    """Return a stable user or sender-chat ID for moderation history."""
+    if message.from_user:
+        return message.from_user.id
+    if message.sender_chat:
+        return message.sender_chat.id
+    return None
+
+
 def is_active_group_member(member):
     """Return whether a Telegram chat-member record represents a present member."""
     if member.status == "member":
@@ -99,7 +108,7 @@ async def is_sender_admin(message):
 async def safe_delete(message, action, details=""):
     try:
         await message.delete()
-        actor_id = message.from_user.id if message.from_user else message.sender_chat.id
+        actor_id = get_moderation_actor_id(message)
         log_action(message.chat.id, message.bot.id, actor_id, action, details)
         return True
     except (BadRequest, TelegramAPIError) as exc:
@@ -534,7 +543,7 @@ def build_dispatcher(bot):
             await safe_delete(message, "delete_link", "link detected")
             return
         if get_setting(message.chat.id, "antispam_enabled", "0") == "1":
-            actor_id = message.from_user.id if message.from_user else message.sender_chat.id
+            actor_id = get_moderation_actor_id(message)
             result = record_message(message.chat.id, actor_id, text_value)
             if result:
                 await safe_delete(message, "delete_" + result, result)
@@ -597,7 +606,7 @@ def build_dispatcher(bot):
                 )
                 return
             if get_setting(message.chat.id, "antispam_enabled", "0") == "1":
-                actor_id = message.from_user.id if message.from_user else message.sender_chat.id
+                actor_id = get_moderation_actor_id(message)
                 result = record_message(message.chat.id, actor_id, caption)
                 if result:
                     await safe_delete(message, "delete_" + result, result)
