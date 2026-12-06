@@ -5,7 +5,6 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from aiogram import Bot, Dispatcher
-
 from aiogram.dispatcher.handler import CancelHandler
 
 from app import group_access
@@ -53,7 +52,6 @@ class AllowedGroupTests(unittest.TestCase):
     def test_pre_dispatch_rejects_all_message_update_variants_outside_group(self):
         middleware = group_access.AllowedGroupMiddleware()
         denied_chat = SimpleNamespace(id=-1009876543210)
-        allowed_chat = SimpleNamespace(id=-1001234567890)
         variants = (
             "message", "edited_message", "channel_post", "edited_channel_post"
         )
