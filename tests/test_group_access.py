@@ -201,5 +201,22 @@ class AllowedGroupTests(unittest.TestCase):
         with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
             asyncio.run(middleware.on_pre_process_update(update, {}))
 
+
+    def test_pre_dispatch_rejects_private_message_even_if_group_id_is_configured(self):
+        middleware = group_access.AllowedGroupMiddleware()
+        update = SimpleNamespace(
+            message=SimpleNamespace(
+                chat=SimpleNamespace(id=1234567890, type="private")
+            ),
+            edited_message=None,
+            channel_post=None,
+            edited_channel_post=None,
+            my_chat_member=None,
+            callback_query=None,
+        )
+        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
+            with self.assertRaises(CancelHandler):
+                asyncio.run(middleware.on_pre_process_update(update, {}))
+
 if __name__ == "__main__":
     unittest.main()
