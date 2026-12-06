@@ -84,19 +84,20 @@ def build_dispatcher(bot):
     @dispatcher.message_handler(commands=["start", "help"])
     async def start_help(message: types.Message):
         await message.answer(
-            "سلام! من MLBB GUARD هستم.\n\n"
-            "دستورهای مدیران در گروه:\n"
-            "/guard_status - وضعیت محافظت\n"
-            "/guard_on و /guard_off - روشن/خاموش کردن محافظت\n"
-            "/antilink_on و /antilink_off - کنترل لینک‌ها\n"
-            "/antispam_on و /antispam_off - کنترل ضداسپم\n"
-            "/medialock_on و /medialock_off - محدودیت رسانه‌ها\n"
-            "/warn [reason] - ثبت اخطار با ریپلای\n"
-            "/warns و /clearwarns - مشاهده/پاک‌کردن سوابق اخطار\n"
-            "/warnlimit 3 - تعیین سقف اخطار\n"
-            "/mute 10m و /unmute - سکوت و رفع سکوت با ریپلای\n"
-            "/ban و /unban - مسدودسازی و رفع مسدودی با ریپلای\n\n"
-            "برای حذف پیام، ربات باید مدیر و دارای مجوز حذف پیام باشد؛ برای سکوت نیز به مجوز Restrict members نیاز دارد."
+            "سلام! من MLBB GUARD هستم.\\n\\n"
+            "دستورهای مدیران در گروه:\\n"
+            "/guard_status - نمایش وضعیت محافظت\\n"
+            "/guard_on و /guard_off - روشن/خاموش کردن محافظت\\n"
+            "/antilink_on و /antilink_off - کنترل لینک‌ها\\n"
+            "/antispam_on و /antispam_off - کنترل ضداسپم\\n"
+            "/medialock_on و /medialock_off - محدودیت رسانه‌ها\\n"
+            "/wordfilter_on و /wordfilter_off - فیلتر کلمات ممنوعه\\n"
+            "/addword عبارت و /delword عبارت و /words - مدیریت فهرست کلمات\\n"
+            "/adfilter_on و /adfilter_off - فیلتر تبلیغات\\n"
+            "/warn، /warns، /clearwarns و /warnlimit - مدیریت اخطارها\\n"
+            "/mute 10m و /unmute - سکوت و رفع سکوت با ریپلای\\n"
+            "/ban و /unban - مسدودسازی و رفع مسدودی با ریپلای\\n\\n"
+            "برای حذف پیام، ربات باید مجوز Delete messages و برای محدودسازی اعضا مجوز Restrict members داشته باشد."
         )
 
     @dispatcher.message_handler(content_types=types.ContentTypes.NEW_CHAT_MEMBERS)
@@ -125,6 +126,8 @@ def build_dispatcher(bot):
             "ضدلینک": get_setting(message.chat.id, "antilink_enabled", "0"),
             "ضداسپم": get_setting(message.chat.id, "antispam_enabled", "0"),
             "قفل رسانه": get_setting(message.chat.id, "medialock_enabled", "0"),
+            "فیلتر کلمات": get_setting(message.chat.id, "wordfilter_enabled", "0"),
+            "فیلتر تبلیغات": get_setting(message.chat.id, "adfilter_enabled", "0"),
             "خوشامدگویی": get_setting(message.chat.id, "welcome_enabled", "1"),
         }
         await message.reply(
