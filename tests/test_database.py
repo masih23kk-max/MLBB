@@ -73,6 +73,16 @@ class DatabaseTests(unittest.TestCase):
         self.assertIn("idx_recent_messages_duplicate", index_names)
 
 
+    def test_initialize_database_creates_playback_and_subscription_indexes(self):
+        database.initialize_database()
+        with database.get_connection() as connection:
+            rows = connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'index'"
+            ).fetchall()
+        index_names = {row["name"] for row in rows}
+        self.assertIn("idx_playback_sessions_chat_updated", index_names)
+        self.assertIn("idx_subscriptions_owner_status_expiry", index_names)
+
     def test_schema_initialization_rolls_back_all_ddl_on_failure(self):
         with self.assertRaises(database.sqlite3.OperationalError):
             with database.get_connection() as connection:
