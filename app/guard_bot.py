@@ -225,17 +225,22 @@ def build_dispatcher(bot):
     async def guard_status(message: types.Message):
         if not await require_admin(message):
             return
-        ensure_group(message.chat.id, message.chat.title)
-        values = {
-            "محافظت": get_setting(message.chat.id, "guard_enabled", "1"),
+        try:
+            ensure_group(message.chat.id, message.chat.title)
+            values = {
+                "محافظت": get_setting(message.chat.id, "guard_enabled", "1"),
             "ضدلینک": get_setting(message.chat.id, "antilink_enabled", "0"),
             "ضداسپم": get_setting(message.chat.id, "antispam_enabled", "0"),
             "قفل رسانه": get_setting(message.chat.id, "medialock_enabled", "0"),
             "فیلتر کلمات": get_setting(message.chat.id, "wordfilter_enabled", "0"),
             "فیلتر تبلیغات": get_setting(message.chat.id, "adfilter_enabled", "0"),
             "قفل فوروارد": get_setting(message.chat.id, "forwardlock_enabled", "0"),
-            "خوشامدگویی": get_setting(message.chat.id, "welcome_enabled", "1"),
-        }
+                "خوشامدگویی": get_setting(message.chat.id, "welcome_enabled", "1"),
+            }
+        except sqlite3.Error:
+            logger.exception("Could not read guard settings for chat %s", message.chat.id)
+            await message.reply("خواندن وضعیت محافظت به‌دلیل خطای پایگاه‌داده ممکن نشد.")
+            return
         await message.reply(
             "وضعیت MLBB GUARD:\n" +
             "\n".join("{}: {}".format(k, "روشن" if v == "1" else "خاموش")
@@ -251,7 +256,12 @@ def build_dispatcher(bot):
     async def toggle_settings(message: types.Message):
         if not await require_admin(message):
             return
-        ensure_group(message.chat.id, message.chat.title)
+        try:
+            ensure_group(message.chat.id, message.chat.title)
+        except sqlite3.Error:
+            logger.exception("Could not initialize settings for chat %s", message.chat.id)
+            await message.reply("تنظیمات گروه به‌دلیل خطای پایگاه‌داده بارگذاری نشد؛ هیچ تغییری انجام نشد.")
+            return
         command = get_normalized_command(message)
         prefixes = {
             "guard_": "guard_enabled",
@@ -266,7 +276,12 @@ def build_dispatcher(bot):
         key = next(value for prefix, value in prefixes.items()
                    if command.startswith(prefix))
         value = "1" if command.endswith("_on") else "0"
-        set_setting(message.chat.id, key, value)
+        try:
+            set_setting(message.chat.id, key, value)
+        except (sqlite3.Error, ValueError):
+            logger.exception("Could not save setting %s for chat %s", key, message.chat.id)
+            await message.reply("ذخیره تنظیمات انجام نشد؛ وضعیت قبلی بدون تغییر باقی ماند.")
+            return
         safe_log_action(message.chat.id, message.from_user.id, None, command,
                    "setting={}".format(value))
         await message.reply("{} {} شد.".format(
@@ -644,10 +659,20 @@ def build_dispatcher(bot):
     async def manage_blocked_words(message: types.Message):
         if not await require_admin(message):
             return
-        ensure_group(message.chat.id, message.chat.title)
+        try:
+            ensure_group(message.chat.id, message.chat.title)
+        except sqlite3.Error:
+            logger.exception("Could not initialize blocked-word storage for chat %s", message.chat.id)
+            await message.reply("دسترسی به فهرست کلمات ممنوعه به‌دلیل خطای پایگاه‌داده ممکن نشد.")
+            return
         command = get_normalized_command(message)
         if command == "words":
-            words = list_blocked_words(message.chat.id)
+            try:
+                words = list_blocked_words(message.chat.id)
+            except sqlite3.Error:
+                logger.exception("Could not read blocked words for chat %s", message.chat.id)
+                await message.reply("خواندن فهرست کلمات ممنوعه انجام نشد؛ دوباره تلاش کن.")
+                return
             if not words:
                 await message.reply("فهرست کلمات ممنوعه این گروه خالی است.")
             else:
@@ -658,14 +683,24 @@ def build_dispatcher(bot):
             await message.reply("یک کلمه یا عبارت تا ۶۰ نویسه وارد کن. نمونه: /addword کلمه")
             return
         if command == "addword":
-            added = add_blocked_word(message.chat.id, word, message.from_user.id)
+            try:
+                added = add_blocked_word(message.chat.id, word, message.from_user.id)
+            except sqlite3.Error:
+                logger.exception("Could not add blocked word for chat %s", message.chat.id)
+                await message.reply("افزودن عبارت انجام نشد؛ پایگاه‌داده خطا داد.")
+                return
             if added:
                 safe_log_action(message.chat.id, message.from_user.id, None, "add_blocked_word", word)
                 await message.reply("این عبارت به فهرست ممنوعه اضافه شد.")
             else:
                 await message.reply("این عبارت قبلاً ثبت شده یا معتبر نیست.")
         else:
-            removed = remove_blocked_word(message.chat.id, word)
+            try:
+                removed = remove_blocked_word(message.chat.id, word)
+            except sqlite3.Error:
+                logger.exception("Could not remove blocked word for chat %s", message.chat.id)
+                await message.reply("حذف عبارت انجام نشد؛ پایگاه‌داده خطا داد.")
+                return
             if removed:
                 safe_log_action(message.chat.id, message.from_user.id, None, "remove_blocked_word", word)
                 await message.reply("عبارت از فهرست ممنوعه حذف شد.")
