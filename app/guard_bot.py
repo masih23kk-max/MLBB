@@ -8,7 +8,7 @@ from aiogram.utils.exceptions import BadRequest, TelegramAPIError
 
 from app.config import GUARD_BOT_TOKEN, LOG_LEVEL
 from app.database import initialize_database
-from app.moderation import parse_duration
+from app.moderation import build_unmute_permissions, parse_duration
 from app.guard_filters import contains_blocked_word, is_advertisement, is_forwarded_message
 from app.guard_storage import (
     add_warning,
@@ -361,15 +361,17 @@ def build_dispatcher(bot):
             if target_member.status in ("creator", "administrator"):
                 await message.reply("این کاربر مدیر گروه است و محدودیت سکوت ندارد.")
                 return
+            chat = await message.bot.get_chat(message.chat.id)
+            restored_permissions = build_unmute_permissions(chat.permissions)
+            if restored_permissions is None:
+                await message.reply(
+                    "تلگرام مجوزهای پیش‌فرض گروه را برنگرداند؛ "
+                    "برای جلوگیری از دادن دسترسی اضافه، رفع سکوت انجام نشد."
+                )
+                return
             await message.bot.restrict_chat_member(
                 message.chat.id, target.id,
-                permissions=types.ChatPermissions(
-                    can_send_messages=True,
-                    can_send_media_messages=True,
-                    can_send_polls=True,
-                    can_send_other_messages=True,
-                    can_add_web_page_previews=True,
-                ),
+                permissions=types.ChatPermissions(**restored_permissions),
             )
             log_action(message.chat.id, message.from_user.id, target.id,
                        "unmute", "restrictions_cleared")
