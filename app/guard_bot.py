@@ -365,7 +365,8 @@ def build_dispatcher(bot):
     async def warn_user(message: types.Message):
         if not await require_admin(message):
             return
-        if (not message.reply_to_message or message.reply_to_message.sender_chat\n                or not message.reply_to_message.from_user):
+        if (not message.reply_to_message or message.reply_to_message.sender_chat
+                or not message.reply_to_message.from_user):
             await message.reply("برای اخطار، روی پیام کاربر ریپلای کن و /warn بفرست.")
             return
         target = message.reply_to_message.from_user
@@ -445,7 +446,8 @@ def build_dispatcher(bot):
     async def warning_management(message: types.Message):
         if not await require_admin(message):
             return
-        if (not message.reply_to_message or message.reply_to_message.sender_chat\n                or not message.reply_to_message.from_user):
+        if (not message.reply_to_message or message.reply_to_message.sender_chat
+                or not message.reply_to_message.from_user):
             await message.reply("این دستور را در پاسخ به پیام کاربر بفرست.")
             return
         target = message.reply_to_message.from_user
@@ -492,7 +494,8 @@ def build_dispatcher(bot):
     async def mute_user(message: types.Message):
         if not await require_admin(message):
             return
-        if (not message.reply_to_message or message.reply_to_message.sender_chat\n                or not message.reply_to_message.from_user):
+        if (not message.reply_to_message or message.reply_to_message.sender_chat
+                or not message.reply_to_message.from_user):
             await message.reply("برای سکوت، روی پیام عضو ریپلای کن و مثلاً /mute 10m بفرست.")
             return
         target = message.reply_to_message.from_user
@@ -537,7 +540,8 @@ def build_dispatcher(bot):
     async def unmute_user(message: types.Message):
         if not await require_admin(message):
             return
-        if (not message.reply_to_message or message.reply_to_message.sender_chat\n                or not message.reply_to_message.from_user):
+        if (not message.reply_to_message or message.reply_to_message.sender_chat
+                or not message.reply_to_message.from_user):
             await message.reply("برای رفع سکوت، روی پیام عضو ریپلای کن و /unmute بفرست.")
             return
         target = message.reply_to_message.from_user
@@ -576,7 +580,8 @@ def build_dispatcher(bot):
     async def ban_user(message: types.Message):
         if not await require_admin(message):
             return
-        if (not message.reply_to_message or message.reply_to_message.sender_chat\n                or not message.reply_to_message.from_user):
+        if (not message.reply_to_message or message.reply_to_message.sender_chat
+                or not message.reply_to_message.from_user):
             await message.reply("برای مسدودسازی، روی پیام عضو ریپلای کن و /ban بفرست.")
             return
         target = message.reply_to_message.from_user
@@ -608,7 +613,8 @@ def build_dispatcher(bot):
     async def unban_user(message: types.Message):
         if not await require_admin(message):
             return
-        if (not message.reply_to_message or message.reply_to_message.sender_chat\n                or not message.reply_to_message.from_user):
+        if (not message.reply_to_message or message.reply_to_message.sender_chat
+                or not message.reply_to_message.from_user):
             await message.reply("برای رفع مسدودی، روی پیام قبلی کاربر ریپلای کن و /unban بفرست.")
             return
         target = message.reply_to_message.from_user
