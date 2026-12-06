@@ -3,7 +3,7 @@
 MLBB is a Telegram bot project with two independent bots sharing a common core:
 
 - **MLBB GUARD** — group moderation and safety.
-- **MLBB PLAYER** — group voice/video chat media playback (planned; not implemented).
+- **MLBB PLAYER** — queue management is implemented; live group-call streaming is being integrated as an optional MTProto/WebRTC component.
 
 ## Current implementation
 
@@ -19,15 +19,17 @@ MLBB is a Telegram bot project with two independent bots sharing a common core:
 - Warning history, per-group warning threshold (default 3), and manual warning cleanup.
 - Manual mute and unmute commands with validated durations from one minute to 30 days.
 - PLAYER now supports persistent, per-group queue metadata: `/add audio SOURCE TITLE`, `/add video SOURCE TITLE`, `/queue`, admin-only `/skip` (advance current item to the next queued entry), and admin-only `/clearqueue`. It also stores a per-group current-item state with admin-only `/playnext`, `/pause`, `/resume`, and `/stop`, plus `/now` to inspect the saved state. These commands manage database metadata only; they do not start, pause, resume, or stop an actual Telegram audio/video stream. Telegram Bot API polling alone does not provide live voice/video-chat streaming; that feature still needs a separately designed and end-to-end tested implementation.
+- The optional live-call adapter is isolated in app/player_engine.py. Install requirements-player.txt only on Python 3.10+ with an authenticated Telethon client and Telegram API credentials configured locally. The base requirements.txt intentionally stays compatible with the older GUARD runtime. The adapter has not yet been connected to the running PLAYER process or verified in a real Telegram voice/video chat.
 - GUARD is an early MVP, not a complete anti-spam/security product. Test it in a private group before using it in a live community.
 
 ## Requirements and setup
 
-- Python 3.8+
+- Python 3.8+ for the base GUARD and queue-management runtime. Optional live streaming requires Python 3.10+.
 - Install dependencies: `pip install -r requirements.txt`
 - Copy `.env.example` to `.env` and set `GUARD_BOT_TOKEN` and/or `PLAYER_BOT_TOKEN` locally. Never commit real tokens.
 - Start GUARD: `python -m app.guard_bot`
-- Start PLAYER: `python -m app.player_bot`
+- Start PLAYER queue commands: `python -m app.player_bot`
+- Optional live-streaming dependency (Python 3.10+ only): `pip install -r requirements-player.txt`. Live streaming still requires a separately authenticated Telethon MTProto client; do not share API credentials or session strings in chat or commit them.
 
 Both bots use the shared SQLite database configured by `DATABASE_PATH`.
 
