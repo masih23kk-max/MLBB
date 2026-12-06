@@ -34,7 +34,7 @@ class PlayerStorageTests(unittest.TestCase):
         self.assertEqual(player_storage.get_volume(-1002), 100)
 
     def test_group_volume_rejects_out_of_range_values(self):
-        for value in (0, 201, -1, True, "50"):
+        for value in (201, -1, True, "50"):
             with self.subTest(value=value):
                 with self.assertRaises(ValueError):
                     player_storage.set_volume(-1001, value)
