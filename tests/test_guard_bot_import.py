@@ -12,6 +12,7 @@ class GuardBotImportTests(unittest.TestCase):
     def test_link_pattern_matches_common_telegram_links(self):
         self.assertIsNotNone(LINK_RE.search("https://example.com"))
         self.assertIsNotNone(LINK_RE.search("t.me/example"))
+        self.assertIsNotNone(LINK_RE.search("example.com"))
         self.assertIsNone(LINK_RE.search("ordinary conversation"))
 
 
