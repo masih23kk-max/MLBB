@@ -29,7 +29,8 @@ MLBB is a Telegram bot project with two independent bots sharing a common core:
 - Copy `.env.example` to `.env` and set `GUARD_BOT_TOKEN` and/or `PLAYER_BOT_TOKEN` locally. Never commit real tokens.
 - Start GUARD: `python -m app.guard_bot`
 - Start PLAYER queue commands: `python -m app.player_bot`
-- Optional live-streaming dependency (Python 3.10+ only): `pip install -r requirements-player.txt`. Live streaming still requires a separately authenticated Telethon MTProto client; do not share API credentials or session strings in chat or commit them.
+- Optional live-call service (Python 3.10+ only): `pip install -r requirements-player.txt`, set `PLAYER_API_ID` and `PLAYER_API_HASH` in `.env`, then run `python -m app.player_service`. Complete any first-time Telegram login prompt in the local terminal. Keep `data/mlbb_player.session` private; never share or commit it.
+- The live-call service is separate from the queue bot process. Queue-to-stream automation and end-to-end voice/video testing are still pending.
 
 Both bots use the shared SQLite database configured by `DATABASE_PATH`.
 
