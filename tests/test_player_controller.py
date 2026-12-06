@@ -56,6 +56,15 @@ class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
         self.calls.change_volume_call.assert_awaited_with(-1001, 120)
         self.assertEqual(self.controller._observed_volume[-1001], 120)
 
+    async def test_failed_volume_update_is_retried(self):
+        self.states = [dict(state(), volume=40)]
+        self.calls.change_volume_call.side_effect = [RuntimeError("temporary"), None]
+        await self.controller.reconcile_once()
+        self.assertNotIn(-1001, self.controller._observed_volume)
+        await self.controller.reconcile_once()
+        self.calls.change_volume_call.assert_awaited_with(-1001, 40)
+        self.assertEqual(self.controller._observed_volume[-1001], 40)
+
     async def test_volume_is_reapplied_when_a_new_track_starts(self):
         self.states = [dict(state(), volume=75)]
         await self.controller.reconcile_once()
