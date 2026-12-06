@@ -1,5 +1,6 @@
 """Focused safety tests for MLBB GUARD moderation commands."""
 import asyncio
+import sqlite3
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -214,6 +215,53 @@ class GuardModerationCommandTests(unittest.TestCase):
                 message.bot.unban_chat_member.assert_not_awaited()
                 message.reply.assert_awaited_once()
 
+
+
+    def test_warn_reports_database_failure_without_claiming_success(self):
+        target = SimpleNamespace(id=77, is_bot=False, full_name="Member")
+        message = self.make_message("warn", target, "test reason")
+        message.bot.get_chat_member.return_value = SimpleNamespace(
+            status="member", is_member=True
+        )
+        async def run():
+            with mock.patch.object(
+                guard_bot, "require_admin", new=mock.AsyncMock(return_value=True)
+            ), mock.patch.object(
+                guard_bot, "add_warning", side_effect=sqlite3.OperationalError("disk error")
+            ):
+                await self.handlers["warn_user"](message)
+        asyncio.run(run())
+        message.reply.assert_awaited_once()
+        self.assertIn("ثبت اخطار", message.reply.await_args.args[0])
+        self.assertNotIn("به Member اخطار داده شد", message.reply.await_args.args[0])
+
+    def test_clearwarns_reports_database_failure(self):
+        target = SimpleNamespace(id=77, is_bot=False, full_name="Member")
+        message = self.make_message("clearwarns", target)
+        async def run():
+            with mock.patch.object(
+                guard_bot, "require_admin", new=mock.AsyncMock(return_value=True)
+            ), mock.patch.object(
+                guard_bot, "clear_warnings", side_effect=sqlite3.OperationalError("disk error")
+            ):
+                await self.handlers["warning_management"](message)
+        asyncio.run(run())
+        message.reply.assert_awaited_once()
+        self.assertIn("پاک‌کردن سوابق", message.reply.await_args.args[0])
+
+    def test_warns_reports_database_read_failure(self):
+        target = SimpleNamespace(id=77, is_bot=False, full_name="Member")
+        message = self.make_message("warns", target)
+        async def run():
+            with mock.patch.object(
+                guard_bot, "require_admin", new=mock.AsyncMock(return_value=True)
+            ), mock.patch.object(
+                guard_bot, "count_warnings", side_effect=sqlite3.OperationalError("disk error")
+            ):
+                await self.handlers["warning_management"](message)
+        asyncio.run(run())
+        message.reply.assert_awaited_once()
+        self.assertIn("خواندن سوابق", message.reply.await_args.args[0])
 
 if __name__ == "__main__":
     unittest.main()
