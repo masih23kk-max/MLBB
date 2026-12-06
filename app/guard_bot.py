@@ -493,12 +493,14 @@ def build_dispatcher(bot):
         ensure_group(message.chat.id, message.chat.title)
         if get_setting(message.chat.id, "guard_enabled", "1") != "1":
             return
+        # Group administrators are exempt from every moderation filter,
+        # including the forwarded-message lock.
+        if await is_sender_admin(message):
+            return
         if get_setting(message.chat.id, "forwardlock_enabled", "0") == "1" and is_forwarded_message(message):
             await safe_delete(message, "delete_forwarded", "forward lock enabled")
             return
         if get_setting(message.chat.id, "medialock_enabled", "0") != "1":
-            return
-        if await is_sender_admin(message):
             return
         await safe_delete(message, "delete_media", "media lock enabled")
 
