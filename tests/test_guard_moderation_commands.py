@@ -289,7 +289,7 @@ class GuardModerationCommandTests(unittest.TestCase):
 
 
     def test_member_moderation_refuses_sender_chat_even_with_compatibility_user(self):
-        target = SimpleNamespace(id=108796882, is_bot=True, full_name="Compatibility user")
+        target = SimpleNamespace(id=108796882, is_bot=False, full_name="Compatibility user")
         sender_chat = SimpleNamespace(id=-100777)
         cases = (
             ("warn", "warn_user", "10m"),
