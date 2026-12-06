@@ -110,5 +110,42 @@ class GuardModerationCommandTests(unittest.TestCase):
         message.reply.assert_awaited_once()
 
 
+    def test_mute_refuses_bot_and_commanding_admin(self):
+        for target in (
+            SimpleNamespace(id=77, is_bot=True, full_name="Bot"),
+            SimpleNamespace(id=55, is_bot=False, full_name="Commanding admin"),
+        ):
+            with self.subTest(target=target.full_name):
+                message = self.make_message("mute", target, "10m")
+                self.run_with_admin("mute_user", message)
+                message.bot.get_chat_member.assert_not_awaited()
+                message.bot.restrict_chat_member.assert_not_awaited()
+                message.reply.assert_awaited_once()
+
+    def test_ban_refuses_bot_and_commanding_admin(self):
+        for target in (
+            SimpleNamespace(id=77, is_bot=True, full_name="Bot"),
+            SimpleNamespace(id=55, is_bot=False, full_name="Commanding admin"),
+        ):
+            with self.subTest(target=target.full_name):
+                message = self.make_message("ban", target)
+                self.run_with_admin("ban_user", message)
+                message.bot.get_chat_member.assert_not_awaited()
+                message.bot.ban_chat_member.assert_not_awaited()
+                message.reply.assert_awaited_once()
+
+    def test_unban_refuses_bot_and_commanding_admin(self):
+        for target in (
+            SimpleNamespace(id=77, is_bot=True, full_name="Bot"),
+            SimpleNamespace(id=55, is_bot=False, full_name="Commanding admin"),
+        ):
+            with self.subTest(target=target.full_name):
+                message = self.make_message("unban", target)
+                self.run_with_admin("unban_user", message)
+                message.bot.get_chat_member.assert_not_awaited()
+                message.bot.unban_chat_member.assert_not_awaited()
+                message.reply.assert_awaited_once()
+
+
 if __name__ == "__main__":
     unittest.main()
