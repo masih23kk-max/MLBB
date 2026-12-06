@@ -1,6 +1,10 @@
 """Tests for the private single-group access boundary."""
+import asyncio
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
+
+from aiogram.dispatcher.handler import CancelHandler
 
 from app import group_access
 
@@ -17,6 +21,26 @@ class AllowedGroupTests(unittest.TestCase):
             self.assertFalse(group_access.is_allowed_group(-1001234567890))
             self.assertFalse(group_access.is_allowed_group(-1009876543210))
 
+
+    def test_message_middleware_cancels_updates_from_other_groups(self):
+        middleware = group_access.AllowedGroupMiddleware()
+        message = SimpleNamespace(chat=SimpleNamespace(id=-1009876543210))
+        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
+            with self.assertRaises(CancelHandler):
+                asyncio.run(middleware.on_process_message(message, {}))
+
+    def test_message_middleware_allows_only_the_configured_group(self):
+        middleware = group_access.AllowedGroupMiddleware()
+        message = SimpleNamespace(chat=SimpleNamespace(id=-1001234567890))
+        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
+            asyncio.run(middleware.on_process_message(message, {}))
+
+    def test_membership_middleware_cancels_other_group_updates(self):
+        middleware = group_access.AllowedGroupMiddleware()
+        update = SimpleNamespace(chat=SimpleNamespace(id=-1009876543210))
+        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
+            with self.assertRaises(CancelHandler):
+                asyncio.run(middleware.on_process_my_chat_member(update, {}))
 
 if __name__ == "__main__":
     unittest.main()
