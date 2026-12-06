@@ -55,9 +55,12 @@ def build_dispatcher(bot):
             "/add video SOURCE TITLE - افزودن ویدئو به صف\n"
             "/queue - نمایش صف همین گروه\n"
             "/skip - حذف مورد اول صف (مدیران)\n"
-            "/clearqueue - پاک‌کردن صف همین گروه (مدیران)\n\n"
-            "SOURCE فعلاً شناسه فایل یا نشانی منبع است؛ "
-            "اتصال به موتور پخش زنده هنوز پیاده‌سازی نشده است."
+            "/clearqueue - پاک‌کردن صف همین گروه (مدیران)\n"
+            "/playnext - ثبت مورد بعدی به‌عنوان مورد جاری (مدیران)\n"
+            "/now - نمایش مورد جاری\n"
+            "/pause و /resume و /stop - تغییر وضعیت مورد جاری (مدیران)\n\n"
+            "این فرمان‌ها فعلاً وضعیت و اطلاعات صف را مدیریت می‌کنند؛ "
+            "موتور پخش زنده هنوز متصل نشده است."
         )
 
     @dispatcher.message_handler(commands=["add"])
@@ -143,6 +146,81 @@ def build_dispatcher(bot):
             await message.reply("پاک‌کردن صف انجام نشد؛ خطای پایگاه‌داده.")
             return
         await message.reply("{} مورد از صف همین گروه پاک شد.".format(removed))
+
+    @dispatcher.message_handler(commands=["playnext"])
+    async def play_next_metadata(message: types.Message):
+        if not await require_group_admin(message):
+            return
+        try:
+            ensure_group(message.chat.id, message.chat.title)
+            item = player_storage.start_next(message.chat.id)
+        except sqlite3.Error:
+            logger.exception("Could not set current item in chat %s", message.chat.id)
+            await message.reply("ثبت مورد جاری ممکن نشد؛ خطای پایگاه‌داده.")
+            return
+        if item is None:
+            state = player_storage.get_playback_state(message.chat.id)
+            if state["status"] in ("playing", "paused"):
+                await message.reply("برای این گروه از قبل یک مورد جاری ثبت شده است.")
+            else:
+                await message.reply("صف این گروه خالی است.")
+            return
+        await message.reply(
+            "این مورد به‌عنوان مورد جاری ثبت شد: {}\n"
+            "توجه: هنوز پخش واقعی صدا یا تصویر آغاز نمی‌شود.".format(item["title"])
+        )
+
+    @dispatcher.message_handler(commands=["now"])
+    async def show_current_item(message: types.Message):
+        if message.chat.type not in ("group", "supergroup"):
+            await message.reply("وضعیت پخش فقط داخل گروه نمایش داده می‌شود.")
+            return
+        try:
+            state = player_storage.get_playback_state(message.chat.id)
+        except sqlite3.Error:
+            logger.exception("Could not read playback state in chat %s", message.chat.id)
+            await message.reply("خواندن وضعیت پخش ممکن نشد.")
+            return
+        if state["status"] == "idle":
+            await message.reply("در حال حاضر موردی به‌عنوان جاری ثبت نشده است.")
+        else:
+            await message.reply(
+                "مورد جاری: {}\nنوع: {}\nوضعیت: {}".format(
+                    state["title"], state["media_type"],
+                    "در حال پخش (وضعیت ثبت‌شده)" if state["status"] == "playing" else "متوقف موقت (وضعیت ثبت‌شده)",
+                )
+            )
+
+    @dispatcher.message_handler(commands=["pause", "resume", "stop"])
+    async def playback_state_command(message: types.Message):
+        if not await require_group_admin(message):
+            return
+        command = (message.get_command() or "").split("@", 1)[0].lstrip("/").lower()
+        try:
+            ensure_group(message.chat.id, message.chat.title)
+            if command == "pause":
+                changed = player_storage.pause_playback(message.chat.id)
+                success = "وضعیت مورد جاری به توقف موقت تغییر کرد."
+                failure = "مورد جاری در وضعیت قابل توقف موقت نیست."
+            elif command == "resume":
+                changed = player_storage.resume_playback(message.chat.id)
+                success = "وضعیت مورد جاری به ادامه تغییر کرد."
+                failure = "موردی برای ادامه‌دادن در حالت توقف موقت وجود ندارد."
+            else:
+                changed = player_storage.stop_playback(message.chat.id)
+                success = "مورد جاری از وضعیت پخش خارج شد؛ صف انتظار دست‌نخورده ماند."
+                failure = "مورد جاری فعالی برای توقف وجود ندارد."
+        except sqlite3.Error:
+            logger.exception("Could not update playback state in chat %s", message.chat.id)
+            await message.reply("تغییر وضعیت پخش به‌دلیل خطای پایگاه‌داده انجام نشد.")
+            return
+        if changed:
+            await message.reply(
+                success + "\nاین تغییر فعلاً فقط در وضعیت ذخیره‌شده اعمال شده و "
+                "کنترل جریان صوتی/تصویری واقعی هنوز متصل نیست."
+            )
+        else:
+            await message.reply(failure)
 
     return dispatcher
 
