@@ -56,6 +56,14 @@ class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
         self.calls.change_volume_call.assert_awaited_with(-1001, 120)
         self.assertEqual(self.controller._observed_volume[-1001], 120)
 
+    async def test_volume_is_reapplied_when_a_new_track_starts(self):
+        self.states = [dict(state(), volume=75)]
+        await self.controller.reconcile_once()
+        self.states = [dict(state(item_id=2, source="https://example.test/b.mp3"), volume=75)]
+        await self.controller.reconcile_once()
+        self.assertEqual(self.calls.change_volume_call.await_count, 2)
+        self.calls.change_volume_call.assert_awaited_with(-1001, 75)
+
     async def test_pause_and_resume_are_applied_to_active_call(self):
         self.states = [state()]
         await self.controller.reconcile_once()
