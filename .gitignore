@@ -6,7 +6,7 @@
 
 # Telegram MTProto authorization sessions (highly sensitive)
 *.session
-*.session-journal
+*.session-*
 
 # Python
 __pycache__/
