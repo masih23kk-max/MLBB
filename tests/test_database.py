@@ -61,5 +61,31 @@ class DatabaseTests(unittest.TestCase):
         connection.close.assert_called_once_with()
 
 
+    def test_initialize_database_creates_recent_message_indexes(self):
+        database.initialize_database()
+        with database.get_connection() as connection:
+            rows = connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'index'"
+            ).fetchall()
+        index_names = {row["name"] for row in rows}
+        self.assertIn("idx_recent_messages_lookup", index_names)
+        self.assertIn("idx_recent_messages_expiry", index_names)
+        self.assertIn("idx_recent_messages_duplicate", index_names)
+
+    def test_connection_rolls_back_changes_when_operation_fails(self):
+        database.initialize_database()
+        with self.assertRaises(RuntimeError):
+            with database.get_connection() as connection:
+                connection.execute(
+                    "INSERT INTO groups (chat_id, title) VALUES (?, ?)",
+                    (123, "Temporary"),
+                )
+                raise RuntimeError("force rollback")
+        with database.get_connection() as connection:
+            row = connection.execute(
+                "SELECT chat_id FROM groups WHERE chat_id = ?", (123,)
+            ).fetchone()
+        self.assertIsNone(row)
+
 if __name__ == "__main__":
     unittest.main()
