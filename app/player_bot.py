@@ -54,13 +54,13 @@ def build_dispatcher(bot):
             "/add audio SOURCE TITLE - افزودن آهنگ به صف\n"
             "/add video SOURCE TITLE - افزودن ویدئو به صف\n"
             "/queue - نمایش صف همین گروه\n"
-            "/skip - حذف مورد اول صف (مدیران)\n"
+            "/skip - ردکردن مورد جاری و رفتن به بعدی (مدیران)\n"
             "/clearqueue - پاک‌کردن صف همین گروه (مدیران)\n"
             "/playnext - ثبت مورد بعدی به‌عنوان مورد جاری (مدیران)\n"
             "/now - نمایش مورد جاری\n"
             "/pause و /resume و /stop - تغییر وضعیت مورد جاری (مدیران)\n\n"
-            "این فرمان‌ها فعلاً وضعیت و اطلاعات صف را مدیریت می‌کنند؛ "
-            "موتور پخش زنده هنوز متصل نشده است."
+            "برای اجرای واقعی صدا و تصویر، سرویس جداگانه player_service باید فعال باشد؛ "
+            "در غیر این صورت فرمان‌ها فقط وضعیت صف را ذخیره می‌کنند."
         )
 
     @dispatcher.message_handler(commands=["add"])
@@ -132,7 +132,7 @@ def build_dispatcher(bot):
         else:
             await message.reply(
                 "مورد جاری به این مورد بعدی تغییر کرد: {}\n"
-                "این فقط تغییر وضعیت ذخیره‌شده است؛ پخش زنده هنوز فعال نیست.".format(item["title"])
+                "اگر سرویس پخش زنده فعال باشد، جریان به این مورد منتقل می‌شود.".format(item["title"])
             )
 
     @dispatcher.message_handler(commands=["clearqueue"])
@@ -168,7 +168,7 @@ def build_dispatcher(bot):
             return
         await message.reply(
             "این مورد به‌عنوان مورد جاری ثبت شد: {}\n"
-            "توجه: هنوز پخش واقعی صدا یا تصویر آغاز نمی‌شود.".format(item["title"])
+            "اگر سرویس پخش زنده فعال باشد، پخش این مورد آغاز می‌شود.".format(item["title"])
         )
 
     @dispatcher.message_handler(commands=["now"])
