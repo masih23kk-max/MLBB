@@ -122,13 +122,26 @@ async def safe_delete(message, action, details=""):
     # unhandled update error or cause the moderation handler to retry it.
     actor_id = get_moderation_actor_id(message)
     try:
-        log_action(message.chat.id, message.bot.id, actor_id, action, details)
+        safe_log_action(message.chat.id, message.bot.id, actor_id, action, details)
     except sqlite3.Error:
         logger.exception(
             "Message deleted in chat %s but moderation logging failed",
             message.chat.id,
         )
     return True
+
+
+def safe_log_action(chat_id, actor_id, target_user_id, action, details=""):
+    """Log a completed moderation action without breaking the Telegram operation."""
+    try:
+        log_action(chat_id, actor_id, target_user_id, action, details)
+        return True
+    except sqlite3.Error:
+        logger.exception(
+            "Moderation action %s completed but logging failed in chat %s",
+            action, chat_id,
+        )
+        return False
 
 
 def build_dispatcher(bot):
@@ -213,7 +226,7 @@ def build_dispatcher(bot):
                    if command.startswith(prefix))
         value = "1" if command.endswith("_on") else "0"
         set_setting(message.chat.id, key, value)
-        log_action(message.chat.id, message.from_user.id, None, command,
+        safe_log_action(message.chat.id, message.from_user.id, None, command,
                    "setting={}".format(value))
         await message.reply("{} {} شد.".format(
             key, "روشن" if value == "1" else "خاموش"
@@ -306,7 +319,7 @@ def build_dispatcher(bot):
         reason = (message.get_args() or "بدون توضیح").strip()[:500]
         add_warning(message.chat.id, target.id, message.from_user.id, reason)
         total = count_warnings(message.chat.id, target.id)
-        log_action(message.chat.id, message.from_user.id, target.id, "warn", reason)
+        safe_log_action(message.chat.id, message.from_user.id, target.id, "warn", reason)
         limit = int(get_setting(message.chat.id, "warning_limit", "3"))
         response = "به {} اخطار داده شد. تعداد اخطارها: {}/{}.".format(
             target.full_name, total, limit
@@ -329,7 +342,7 @@ def build_dispatcher(bot):
             await message.reply("سقف اخطار باید عددی بین ۲ تا ۱۰ باشد.")
             return
         set_setting(message.chat.id, "warning_limit", str(limit))
-        log_action(message.chat.id, message.from_user.id, None,
+        safe_log_action(message.chat.id, message.from_user.id, None,
                    "set_warning_limit", str(limit))
         await message.reply("سقف اخطار این گروه روی {} تنظیم شد.".format(limit))
 
@@ -347,7 +360,7 @@ def build_dispatcher(bot):
         command = message.get_command().lower()
         if command == "/clearwarns":
             removed = clear_warnings(message.chat.id, target.id)
-            log_action(message.chat.id, message.from_user.id, target.id,
+            safe_log_action(message.chat.id, message.from_user.id, target.id,
                        "clear_warnings", "removed={}".format(removed))
             await message.reply("تعداد {} اخطار از سوابق کاربر پاک شد.".format(removed))
             return
@@ -402,7 +415,7 @@ def build_dispatcher(bot):
                 ),
                 until_date=until,
             )
-            log_action(message.chat.id, message.from_user.id, target.id,
+            safe_log_action(message.chat.id, message.from_user.id, target.id,
                        "mute", "duration_seconds={}".format(seconds))
             await message.reply("{} به مدت {} بی‌صدا شد.".format(target.full_name, duration_text))
         except (BadRequest, TelegramAPIError) as exc:
@@ -440,7 +453,7 @@ def build_dispatcher(bot):
                 message.chat.id, target.id,
                 permissions=types.ChatPermissions(**restored_permissions),
             )
-            log_action(message.chat.id, message.from_user.id, target.id,
+            safe_log_action(message.chat.id, message.from_user.id, target.id,
                        "unmute", "restrictions_cleared")
             await message.reply("محدودیت سکوت {} برداشته شد.".format(target.full_name))
         except (BadRequest, TelegramAPIError) as exc:
@@ -470,7 +483,7 @@ def build_dispatcher(bot):
             await message.bot.ban_chat_member(
                 message.chat.id, target.id, revoke_messages=False
             )
-            log_action(message.chat.id, message.from_user.id, target.id,
+            safe_log_action(message.chat.id, message.from_user.id, target.id,
                        "ban", "permanent")
             await message.reply("{} از گروه مسدود شد.".format(target.full_name))
         except (BadRequest, TelegramAPIError) as exc:
@@ -499,7 +512,7 @@ def build_dispatcher(bot):
             await message.bot.unban_chat_member(
                 message.chat.id, target.id, only_if_banned=True
             )
-            log_action(message.chat.id, message.from_user.id, target.id,
+            safe_log_action(message.chat.id, message.from_user.id, target.id,
                        "unban", "only_if_banned")
             await message.reply("مسدودی {} برداشته شد؛ کاربر می‌تواند دوباره با لینک دعوت وارد شود.".format(target.full_name))
         except (BadRequest, TelegramAPIError) as exc:
@@ -527,14 +540,14 @@ def build_dispatcher(bot):
         if command == "/addword":
             added = add_blocked_word(message.chat.id, word, message.from_user.id)
             if added:
-                log_action(message.chat.id, message.from_user.id, None, "add_blocked_word", word)
+                safe_log_action(message.chat.id, message.from_user.id, None, "add_blocked_word", word)
                 await message.reply("این عبارت به فهرست ممنوعه اضافه شد.")
             else:
                 await message.reply("این عبارت قبلاً ثبت شده یا معتبر نیست.")
         else:
             removed = remove_blocked_word(message.chat.id, word)
             if removed:
-                log_action(message.chat.id, message.from_user.id, None, "remove_blocked_word", word)
+                safe_log_action(message.chat.id, message.from_user.id, None, "remove_blocked_word", word)
                 await message.reply("عبارت از فهرست ممنوعه حذف شد.")
             else:
                 await message.reply("این عبارت در فهرست ممنوعه نبود.")
