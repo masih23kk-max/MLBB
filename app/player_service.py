@@ -30,8 +30,9 @@ def build_runtime(api_id, api_hash, session_path, telegram_client_cls=None,
         raise ValueError("PLAYER_API_ID must be a positive integer")
     if api_id <= 0:
         raise ValueError("PLAYER_API_ID must be a positive integer")
-    if not isinstance(api_hash, str) or len(api_hash) < 10:
-        raise ValueError("PLAYER_API_HASH is invalid")
+    if (not isinstance(api_hash, str) or len(api_hash) != 32
+            or any(char not in "0123456789abcdefABCDEF" for char in api_hash)):
+        raise ValueError("PLAYER_API_HASH must be a 32-character hexadecimal value")
 
     if telegram_client_cls is None or calls_cls is None or idle_fn is None:
         try:
