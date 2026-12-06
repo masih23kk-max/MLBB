@@ -207,20 +207,26 @@ def build_dispatcher(bot):
 
     @dispatcher.message_handler(content_types=types.ContentTypes.NEW_CHAT_MEMBERS)
     async def new_members(message: types.Message):
-        ensure_group(message.chat.id, message.chat.title)
-        if get_setting(message.chat.id, "welcome_enabled", "1") == "1":
-            for member in message.new_chat_members:
-                if not member.is_bot:
-                    await message.reply("خوش اومدی {}! 🌱".format(member.full_name))
+        try:
+            ensure_group(message.chat.id, message.chat.title)
+            if get_setting(message.chat.id, "welcome_enabled", "1") == "1":
+                for member in message.new_chat_members:
+                    if not member.is_bot:
+                        await message.reply("خوش اومدی {}! 🌱".format(member.full_name))
 
+        except sqlite3.Error:
+            logger.exception("Could not process welcome event for chat %s", message.chat.id)
     @dispatcher.my_chat_member_handler()
     async def bot_membership_changed(update: types.ChatMemberUpdated):
-        chat = update.chat
-        if chat.type not in ("group", "supergroup"):
-            return
-        if update.new_chat_member.status in ("member", "administrator"):
-            ensure_group(chat.id, chat.title)
+        try:
+            chat = update.chat
+            if chat.type not in ("group", "supergroup"):
+                return
+            if update.new_chat_member.status in ("member", "administrator"):
+                ensure_group(chat.id, chat.title)
 
+        except sqlite3.Error:
+            logger.exception("Could not initialize group after bot membership update in chat %s", message.chat.id)
     @dispatcher.message_handler(commands=["guard_status"])
     async def guard_status(message: types.Message):
         if not await require_admin(message):
@@ -741,117 +747,123 @@ def build_dispatcher(bot):
 
     @dispatcher.message_handler(content_types=types.ContentTypes.TEXT)
     async def moderate_text(message: types.Message):
-        if message.chat.type not in ("group", "supergroup") or not (message.from_user or message.sender_chat):
-            return
-        ensure_group(message.chat.id, message.chat.title)
-        if get_setting(message.chat.id, "guard_enabled", "1") != "1":
-            return
-        if await is_sender_admin(message):
-            return
-        text_value = message.text or ""
-        if get_setting(message.chat.id, "forwardlock_enabled", "0") == "1" and is_forwarded_message(message):
-            await safe_delete(message, "delete_forwarded", "forward lock enabled")
-            return
-        if get_setting(message.chat.id, "wordfilter_enabled", "0") == "1":
-            matched_word = contains_blocked_word(text_value, get_blocked_words(message.chat.id))
-            if matched_word:
-                await safe_delete(message, "delete_blocked_word", "matched={}".format(matched_word))
+        try:
+            if message.chat.type not in ("group", "supergroup") or not (message.from_user or message.sender_chat):
                 return
-        if get_setting(message.chat.id, "adfilter_enabled", "0") == "1" and is_advertisement(text_value, message.entities):
-            await safe_delete(message, "delete_advertisement", "promotional link detected")
-            return
-        if get_setting(message.chat.id, "antilink_enabled", "0") == "1" and contains_link(text_value, message.entities):
-            await safe_delete(message, "delete_link", "link detected")
-            return
-        if get_setting(message.chat.id, "antispam_enabled", "0") == "1":
-            actor_id = get_moderation_actor_id(message)
-            result = record_message(message.chat.id, actor_id, text_value)
-            if result:
-                await safe_delete(message, "delete_" + result, result)
+            ensure_group(message.chat.id, message.chat.title)
+            if get_setting(message.chat.id, "guard_enabled", "1") != "1":
+                return
+            if await is_sender_admin(message):
+                return
+            text_value = message.text or ""
+            if get_setting(message.chat.id, "forwardlock_enabled", "0") == "1" and is_forwarded_message(message):
+                await safe_delete(message, "delete_forwarded", "forward lock enabled")
+                return
+            if get_setting(message.chat.id, "wordfilter_enabled", "0") == "1":
+                matched_word = contains_blocked_word(text_value, get_blocked_words(message.chat.id))
+                if matched_word:
+                    await safe_delete(message, "delete_blocked_word", "matched={}".format(matched_word))
+                    return
+            if get_setting(message.chat.id, "adfilter_enabled", "0") == "1" and is_advertisement(text_value, message.entities):
+                await safe_delete(message, "delete_advertisement", "promotional link detected")
+                return
+            if get_setting(message.chat.id, "antilink_enabled", "0") == "1" and contains_link(text_value, message.entities):
+                await safe_delete(message, "delete_link", "link detected")
+                return
+            if get_setting(message.chat.id, "antispam_enabled", "0") == "1":
+                actor_id = get_moderation_actor_id(message)
+                result = record_message(message.chat.id, actor_id, text_value)
+                if result:
+                    await safe_delete(message, "delete_" + result, result)
 
+        except sqlite3.Error:
+            logger.exception("Database error while moderating text in chat %s", message.chat.id)
     @dispatcher.message_handler(content_types=MEDIA_CONTENT_TYPES)
     async def moderate_media(message: types.Message):
-        if message.chat.type not in ("group", "supergroup") or not (message.from_user or message.sender_chat):
-            return
-        ensure_group(message.chat.id, message.chat.title)
-        if get_setting(message.chat.id, "guard_enabled", "1") != "1":
-            return
-        forward_lock = get_setting(message.chat.id, "forwardlock_enabled", "0") == "1"
-        media_lock = get_setting(message.chat.id, "medialock_enabled", "0") == "1"
-        caption = message.caption or ""
-        antispam_enabled = get_setting(
-            message.chat.id, "antispam_enabled", "0"
-        ) == "1"
-        caption_filters = caption and any(
-            get_setting(message.chat.id, key, "0") == "1"
-            for key in (
-                "wordfilter_enabled", "adfilter_enabled",
-                "antilink_enabled", "antispam_enabled",
-            )
-        )
-        # Anti-spam also covers media messages without captions.
-        if not forward_lock and not media_lock and not caption_filters and not antispam_enabled:
-            return
-        # Group administrators are exempt from every moderation filter,
-        # including caption checks and the forwarded-message lock.
-        if await is_sender_admin(message):
-            return
-        if forward_lock and is_forwarded_message(message):
-            await safe_delete(message, "delete_forwarded", "forward lock enabled")
-            return
-
-        # Captions on photos, videos and documents receive the same
-        # text-based checks as ordinary group messages.
-        if caption:
-            if get_setting(message.chat.id, "wordfilter_enabled", "0") == "1":
-                matched_word = contains_blocked_word(
-                    caption, get_blocked_words(message.chat.id)
+        try:
+            if message.chat.type not in ("group", "supergroup") or not (message.from_user or message.sender_chat):
+                return
+            ensure_group(message.chat.id, message.chat.title)
+            if get_setting(message.chat.id, "guard_enabled", "1") != "1":
+                return
+            forward_lock = get_setting(message.chat.id, "forwardlock_enabled", "0") == "1"
+            media_lock = get_setting(message.chat.id, "medialock_enabled", "0") == "1"
+            caption = message.caption or ""
+            antispam_enabled = get_setting(
+                message.chat.id, "antispam_enabled", "0"
+            ) == "1"
+            caption_filters = caption and any(
+                get_setting(message.chat.id, key, "0") == "1"
+                for key in (
+                    "wordfilter_enabled", "adfilter_enabled",
+                    "antilink_enabled", "antispam_enabled",
                 )
-                if matched_word:
+            )
+            # Anti-spam also covers media messages without captions.
+            if not forward_lock and not media_lock and not caption_filters and not antispam_enabled:
+                return
+            # Group administrators are exempt from every moderation filter,
+            # including caption checks and the forwarded-message lock.
+            if await is_sender_admin(message):
+                return
+            if forward_lock and is_forwarded_message(message):
+                await safe_delete(message, "delete_forwarded", "forward lock enabled")
+                return
+
+            # Captions on photos, videos and documents receive the same
+            # text-based checks as ordinary group messages.
+            if caption:
+                if get_setting(message.chat.id, "wordfilter_enabled", "0") == "1":
+                    matched_word = contains_blocked_word(
+                        caption, get_blocked_words(message.chat.id)
+                    )
+                    if matched_word:
+                        await safe_delete(
+                            message, "delete_blocked_word",
+                            "caption matched={}".format(matched_word),
+                        )
+                        return
+                if (
+                    get_setting(message.chat.id, "adfilter_enabled", "0") == "1"
+                    and is_advertisement(caption, message.caption_entities)
+                ):
                     await safe_delete(
-                        message, "delete_blocked_word",
-                        "caption matched={}".format(matched_word),
+                        message, "delete_advertisement",
+                        "promotional link detected in caption",
                     )
                     return
-            if (
-                get_setting(message.chat.id, "adfilter_enabled", "0") == "1"
-                and is_advertisement(caption, message.caption_entities)
-            ):
-                await safe_delete(
-                    message, "delete_advertisement",
-                    "promotional link detected in caption",
-                )
-                return
-            if (
-                get_setting(message.chat.id, "antilink_enabled", "0") == "1"
-                and contains_link(caption, message.caption_entities)
-            ):
-                await safe_delete(
-                    message, "delete_link", "link detected in media caption"
-                )
-                return
-            if antispam_enabled:
+                if (
+                    get_setting(message.chat.id, "antilink_enabled", "0") == "1"
+                    and contains_link(caption, message.caption_entities)
+                ):
+                    await safe_delete(
+                        message, "delete_link", "link detected in media caption"
+                    )
+                    return
+                if antispam_enabled:
+                    actor_id = get_moderation_actor_id(message)
+                    # Include the media identity so equal captions on different
+                    # photos/files are not mistaken for duplicate messages.
+                    fingerprint = "{} {}".format(
+                        get_media_fingerprint(message), caption
+                    )
+                    result = record_message(message.chat.id, actor_id, fingerprint)
+                    if result:
+                        await safe_delete(message, "delete_" + result, result)
+                        return
+            elif antispam_enabled:
+                # Use a stable marker so repeated uncaptained media is detected.
                 actor_id = get_moderation_actor_id(message)
-                # Include the media identity so equal captions on different
-                # photos/files are not mistaken for duplicate messages.
-                fingerprint = "{} {}".format(
-                    get_media_fingerprint(message), caption
-                )
-                result = record_message(message.chat.id, actor_id, fingerprint)
+                result = record_message(message.chat.id, actor_id, get_media_fingerprint(message))
                 if result:
                     await safe_delete(message, "delete_" + result, result)
                     return
-        elif antispam_enabled:
-            # Use a stable marker so repeated uncaptained media is detected.
-            actor_id = get_moderation_actor_id(message)
-            result = record_message(message.chat.id, actor_id, get_media_fingerprint(message))
-            if result:
-                await safe_delete(message, "delete_" + result, result)
-                return
 
-        if media_lock:
-            await safe_delete(message, "delete_media", "media lock enabled")
+            if media_lock:
+                await safe_delete(message, "delete_media", "media lock enabled")
 
+        except sqlite3.Error:
+            logger.exception("Database error while moderating media in chat %s", message.chat.id)
     return dispatcher
 
 
