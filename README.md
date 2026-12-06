@@ -18,7 +18,7 @@ MLBB is a Telegram bot project with two independent bots sharing a common core:
 - Admin-role verification errors currently skip automatic moderation for that message to avoid deleting an administrator's content during a Telegram API outage. This is a deliberate fail-open tradeoff: a temporary API failure can also let a non-admin message pass filters.
 - Warning history, per-group warning threshold (default 3), and manual warning cleanup.
 - Manual mute and unmute commands with validated durations from one minute to 30 days.
-- PLAYER supports persistent, per-group queue metadata: `/add audio SOURCE TITLE`, `/add video SOURCE TITLE`, `/queue`, admin-only `/skip` and `/clearqueue`, plus current-item metadata commands `/playnext`, `/pause`, `/resume`, `/stop`, and `/now`. These commands still do not control a live stream. A separate asynchronous `app/player_service.py` starts a Telethon MTProto client and the PyTgCalls engine, awaiting their async lifecycle methods and using credentials from the local `.env` plus a private session file. It currently connects and waits; the queue has not yet been wired to automatic playback, and no real group-call end-to-end test has been completed.
+- PLAYER supports persistent, per-group queue metadata: `/add audio SOURCE TITLE`, `/add video SOURCE TITLE`, `/queue`, admin-only `/skip` and `/clearqueue`, plus current-item metadata commands `/playnext`, `/pause`, `/resume`, `/stop`, and `/now`. These commands update the shared SQLite state. When the separate asynchronous `app/player_service.py` is running, `app/player_controller.py` applies play/pause/resume/stop/skip changes to the PyTgCalls engine and advances to the next queued item after a stream-end event. The service uses a Telethon MTProto client and credentials from the local `.env` plus a private session file. Real Telegram group-call end-to-end testing is still pending.
 - The base `requirements.txt` remains compatible with the older GUARD runtime. Live-call support is optional and isolated in `requirements-player.txt`, `app/player_engine.py`, and `app/player_service.py`; it requires Python 3.10+ and a supported host. Windows 7 cannot run this live-call dependency stack, so use a supported Linux server or a newer Windows machine.
 - GUARD is an early MVP, not a complete anti-spam/security product. Test it in a private group before using it in a live community.
 
@@ -30,7 +30,7 @@ MLBB is a Telegram bot project with two independent bots sharing a common core:
 - Start GUARD: `python -m app.guard_bot`
 - Start PLAYER queue commands: `python -m app.player_bot`
 - Optional live-call service (Python 3.10+ only): `pip install -r requirements-player.txt`, set `PLAYER_API_ID` and `PLAYER_API_HASH` in `.env`, then run `python -m app.player_service`. Complete any first-time Telegram login prompt in the local terminal. Keep `data/mlbb_player.session` private; never share or commit it.
-- The live-call service is separate from the queue bot process. Queue-to-stream automation and end-to-end voice/video testing are still pending.
+- The live-call service is separate from the queue bot process. Both processes must use the same `DATABASE_PATH`; keep the service running for queue commands to control real streams. End-to-end voice/video testing is still pending.
 
 Both bots use the shared SQLite database configured by `DATABASE_PATH`.
 
