@@ -4,6 +4,8 @@ The caller must supply an already-authenticated Telethon client. Credentials
 and session strings must remain local and must never be committed.
 """
 
+from app.media_source import validate_media_source
+
 
 class PlayerEngineUnavailable(RuntimeError):
     """Raised when the optional streaming runtime is not installed."""
@@ -44,6 +46,5 @@ async def play_source(engine, chat_id, source):
         raise ValueError("engine is required")
     if isinstance(chat_id, bool) or not isinstance(chat_id, int):
         raise ValueError("chat_id must be an integer")
-    if not isinstance(source, str) or not source.strip() or len(source) > 2048:
-        raise ValueError("source must contain 1 to 2048 characters")
-    return await engine.play(chat_id, source.strip())
+    source = validate_media_source(source)
+    return await engine.play(chat_id, source)
