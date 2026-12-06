@@ -2,7 +2,7 @@
 import unittest
 from types import SimpleNamespace
 
-from app.guard_bot import get_moderation_actor_id, is_active_group_member
+from app.guard_bot import get_moderation_actor_id, is_active_group_member, is_banned_group_member
 
 
 class ModerationActorIdTests(unittest.TestCase):
@@ -23,6 +23,16 @@ class ModerationActorIdTests(unittest.TestCase):
     def test_returns_none_without_an_actor(self):
         message = SimpleNamespace(from_user=None, sender_chat=None)
         self.assertIsNone(get_moderation_actor_id(message))
+
+
+class BannedGroupMemberTests(unittest.TestCase):
+    def test_only_kicked_status_is_banned(self):
+        self.assertTrue(is_banned_group_member(SimpleNamespace(status="kicked")))
+        for status in ("member", "restricted", "left", "administrator", "creator"):
+            with self.subTest(status=status):
+                self.assertFalse(is_banned_group_member(
+                    SimpleNamespace(status=status)
+                ))
 
 
 class ActiveGroupMemberTests(unittest.TestCase):
