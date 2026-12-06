@@ -83,6 +83,7 @@ class GuardHandlerTests(unittest.TestCase):
         async def run():
             message = self.make_message(
                 caption=None,
+                photo=[SimpleNamespace(file_unique_id="photo-unique")],
                 from_user=SimpleNamespace(id=55),
             )
             settings = {
@@ -102,7 +103,7 @@ class GuardHandlerTests(unittest.TestCase):
                  mock.patch.object(guard_bot, "safe_delete",
                                    new=mock.AsyncMock()) as delete:
                 await self.handlers["moderate_media"](message)
-                record.assert_called_once_with(-100123, 55, "[media]")
+                record.assert_called_once_with(-100123, 55, "[media:photo-unique]")
                 delete.assert_awaited_once_with(message, "delete_duplicate", "duplicate")
         asyncio.run(run())
 
