@@ -1,0 +1,38 @@
+"""Text normalization and conservative advertisement detection for MLBB GUARD."""
+import re
+
+LINK_RE = re.compile(r"(https?://|www\\.|t\\.me/|telegram\\.me/)", re.IGNORECASE)
+PROMOTION_TERMS = (
+    "تبلیغ", "فروش", "خرید", "تخفیف", "سفارش", "قیمت ویژه",
+    "عضو شو", "جوین شو", "کانال ما", "کد تخفیف",
+    "advertisement", "sponsored", "discount", "buy now", "promo code",
+)
+
+
+def normalize_text(value):
+    """Normalize Persian/Arabic letter variants and invisible separators."""
+    text = (value or "").lower()
+    text = text.replace("ي", "ی").replace("ى", "ی").replace("ك", "ک")
+    text = text.replace("\u200c", " ").replace("\u200f", "").replace("\u200e", "")
+    text = re.sub(r"[^0-9a-zآ-ی]+", " ", text)
+    return re.sub(r"\\s+", " ", text).strip()
+
+
+def contains_blocked_word(message, blocked_words):
+    normalized = " " + normalize_text(message) + " "
+    if normalized == "  ":
+        return None
+    for word in blocked_words:
+        candidate = normalize_text(word)
+        if candidate and (" " + candidate + " ") in normalized:
+            return word
+    return None
+
+
+def is_advertisement(message):
+    """Conservative heuristic: a link plus a promotional phrase."""
+    text = message or ""
+    if not LINK_RE.search(text):
+        return False
+    normalized = normalize_text(text)
+    return any(normalize_text(term) in normalized for term in PROMOTION_TERMS)
