@@ -129,7 +129,7 @@ class GuardWarningCommandTests(unittest.TestCase):
 
     def test_warning_limit_handles_missing_argument_without_crashing(self):
         message = self.make_message(command="warnlimit", args=None)
-        with mock.patch.object(guard_bot, "ensure_group"), \\
+        with mock.patch.object(guard_bot, "ensure_group"), \
              mock.patch.object(guard_bot, "set_setting") as set_setting:
             self.run_handler("set_warning_limit", message)
         set_setting.assert_not_called()
