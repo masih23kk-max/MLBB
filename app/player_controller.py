@@ -77,14 +77,21 @@ class PlayerController:
         if previous is None or previous[0] != "playing" or previous[1] is None:
             await self.reconcile_once()
             return False
-        result = self.advance_func(chat_id, previous[1])
+        try:
+            result = self.advance_func(chat_id, previous[1])
+        except Exception:
+            logger.exception("Could not advance ended stream for chat %s", chat_id)
+            return False
         await self.reconcile_once()
         return result
 
     async def run(self):
         """Continuously synchronize the database state with Telegram calls."""
         while True:
-            await self.reconcile_once()
+            try:
+                await self.reconcile_once()
+            except Exception:
+                logger.exception("PLAYER controller reconciliation failed")
             await asyncio.sleep(self.interval)
 
 
