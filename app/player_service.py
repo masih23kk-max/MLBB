@@ -13,6 +13,7 @@ from app.config import (
     PLAYER_SESSION_PATH,
 )
 from app.player_engine import PlayerEngineUnavailable
+from app.player_controller import PlayerController, register_stream_end_handler
 
 
 logger = logging.getLogger(__name__)
@@ -54,21 +55,30 @@ def build_runtime(api_id, api_hash, session_path, telegram_client_cls=None,
     return client, calls
 
 
-async def run_service(client, calls, wait_fn=None):
-    """Start clients asynchronously and cleanly disconnect on shutdown."""
+async def run_service(client, calls, wait_fn=None, controller=None):
+    """Start clients and the queue controller, then cleanly shut them down."""
     client_started = False
     calls_started = False
+    controller_task = None
     try:
         await client.start()
         client_started = True
         await calls.start()
         calls_started = True
         logger.info("MLBB PLAYER live-call service started")
+        if controller is not None:
+            controller_task = asyncio.create_task(controller.run())
         if wait_fn is None:
             await asyncio.Event().wait()
         else:
             await wait_fn()
     finally:
+        if controller_task is not None:
+            controller_task.cancel()
+            try:
+                await controller_task
+            except asyncio.CancelledError:
+                pass
         try:
             if calls_started:
                 await calls.stop()
@@ -87,7 +97,9 @@ async def async_main():
     client, calls = build_runtime(
         PLAYER_API_ID, PLAYER_API_HASH, PLAYER_SESSION_PATH
     )
-    await run_service(client, calls)
+    controller = PlayerController(calls)
+    register_stream_end_handler(calls, controller)
+    await run_service(client, calls, controller=controller)
 
 
 def main():
