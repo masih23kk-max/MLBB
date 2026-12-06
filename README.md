@@ -41,6 +41,7 @@ Both bots use the shared SQLite database configured by `DATABASE_PATH`.
 - `/antilink_on`, `/antilink_off` — enable or disable link deletion (admins only).
 - `/antispam_on`, `/antispam_off` — enable or disable anti-spam (admins only).
 - `/medialock_on`, `/medialock_off` — enable or disable media lock (admins only).
+- `/welcome_on`, `/welcome_off` — enable or disable welcome messages in this group (admins only).
 - `/wordfilter_on`, `/wordfilter_off` — enable or disable blocked-word filtering for this group.
 - `/addword phrase`, `/delword phrase`, `/words` — manage this group's blocked words and phrases (admins only; each entry up to 60 characters).
 - `/adfilter_on`, `/adfilter_off` — enable or disable conservative advertisement filtering for this group. It looks for a link together with promotional language; use `/antilink_on` if all links should be removed.
