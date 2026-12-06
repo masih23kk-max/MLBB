@@ -46,6 +46,20 @@ class GuardStorageTests(unittest.TestCase):
         self.assertEqual(guard_storage.clear_warnings(100, 55), 2)
         self.assertEqual(guard_storage.count_warnings(100, 55), 0)
 
+    def test_warning_history_limit_is_bounded(self):
+        guard_storage.ensure_group(100, "Group A")
+        for index in range(25):
+            guard_storage.add_warning(100, 55, 9, "reason {}".format(index))
+        self.assertEqual(len(guard_storage.get_warning_history(100, 55, limit=-1)), 1)
+        self.assertEqual(len(guard_storage.get_warning_history(100, 55, limit=999)), 20)
+
+    def test_blocked_word_list_limit_is_bounded(self):
+        guard_storage.ensure_group(100, "Group A")
+        for index in range(3):
+            guard_storage.add_blocked_word(100, "blocked{}".format(index), 9)
+        self.assertEqual(len(guard_storage.list_blocked_words(100, limit=-1)), 1)
+        self.assertEqual(len(guard_storage.list_blocked_words(100, limit=9999)), 3)
+
     def test_warning_limit_default_and_per_group_override(self):
         guard_storage.ensure_group(100, "Group A")
         guard_storage.ensure_group(200, "Group B")
