@@ -35,12 +35,30 @@ class AllowedGroupTests(unittest.TestCase):
         with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
             asyncio.run(middleware.on_process_message(message, {}))
 
-    def test_membership_middleware_cancels_other_group_updates(self):
+    def test_membership_update_is_cancelled_before_handler_dispatch(self):
         middleware = group_access.AllowedGroupMiddleware()
-        update = SimpleNamespace(chat=SimpleNamespace(id=-1009876543210))
+        chat = SimpleNamespace(id=-1009876543210)
+        update = SimpleNamespace(
+            message=None,
+            edited_message=None,
+            my_chat_member=SimpleNamespace(chat=chat),
+            callback_query=None,
+        )
         with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
             with self.assertRaises(CancelHandler):
-                asyncio.run(middleware.on_process_my_chat_member(update, {}))
+                asyncio.run(middleware.on_pre_process_update(update, {}))
+
+    def test_authorized_membership_update_passes(self):
+        middleware = group_access.AllowedGroupMiddleware()
+        chat = SimpleNamespace(id=-1001234567890)
+        update = SimpleNamespace(
+            message=None,
+            edited_message=None,
+            my_chat_member=SimpleNamespace(chat=chat),
+            callback_query=None,
+        )
+        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
+            asyncio.run(middleware.on_pre_process_update(update, {}))
 
 if __name__ == "__main__":
     unittest.main()
