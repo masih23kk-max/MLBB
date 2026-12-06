@@ -65,8 +65,11 @@ class PlayerController:
                 elif status == "idle" and previous_status in ("playing", "paused"):
                     try:
                         await self.calls.leave_call(chat_id)
+                        self._observed_volume.pop(chat_id, None)
                     except Exception:
-                        logger.info("No active group call to leave for chat %s", chat_id)
+                        # Keep the previous active state so the next poll retries.
+                        logger.exception("Could not leave group call %s; will retry", chat_id)
+                        continue
                 if status in ("playing", "paused"):
                     volume = state.get("volume", 100)
                     if self._observed_volume.get(chat_id) != volume:
@@ -86,7 +89,8 @@ class PlayerController:
                     try:
                         await self.calls.leave_call(chat_id)
                     except Exception:
-                        logger.exception("Could not leave removed group call %s", chat_id)
+                        logger.exception("Could not leave removed group call %s; will retry", chat_id)
+                        continue
                 self._observed.pop(chat_id, None)
                 self._started_at.pop(chat_id, None)
                 self._observed_volume.pop(chat_id, None)
