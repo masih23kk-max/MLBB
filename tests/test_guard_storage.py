@@ -50,6 +50,16 @@ class GuardStorageTests(unittest.TestCase):
         self.assertEqual(guard_storage.get_setting(100, "warning_limit"), "5")
         self.assertEqual(guard_storage.get_setting(200, "warning_limit"), "3")
 
+    def test_blocked_words_are_scoped_to_group_and_normalized(self):
+        guard_storage.ensure_group(100, "Group A")
+        guard_storage.ensure_group(200, "Group B")
+        self.assertTrue(guard_storage.add_blocked_word(100, "کلمه ممنوع", 9))
+        self.assertFalse(guard_storage.add_blocked_word(100, "کلمه ممنوع", 9))
+        self.assertEqual(guard_storage.list_blocked_words(100), ["کلمه ممنوع"])
+        self.assertEqual(guard_storage.list_blocked_words(200), [])
+        self.assertTrue(guard_storage.remove_blocked_word(100, "کلمه ممنوع"))
+        self.assertEqual(guard_storage.list_blocked_words(100), [])
+
     def test_antispam_detects_repeated_message_for_same_user_and_group(self):
         guard_storage.ensure_group(100, "Group A")
         self.assertIsNone(guard_storage.record_message(100, 55, "hello", now=1000))
