@@ -2,7 +2,27 @@
 import unittest
 from types import SimpleNamespace
 
-from app.guard_bot import is_active_group_member
+from app.guard_bot import get_moderation_actor_id, is_active_group_member
+
+
+class ModerationActorIdTests(unittest.TestCase):
+    def test_prefers_real_user_id(self):
+        message = SimpleNamespace(
+            from_user=SimpleNamespace(id=123),
+            sender_chat=SimpleNamespace(id=-1001),
+        )
+        self.assertEqual(get_moderation_actor_id(message), 123)
+
+    def test_uses_sender_chat_id_for_channel_posts(self):
+        message = SimpleNamespace(
+            from_user=None,
+            sender_chat=SimpleNamespace(id=-1001),
+        )
+        self.assertEqual(get_moderation_actor_id(message), -1001)
+
+    def test_returns_none_without_an_actor(self):
+        message = SimpleNamespace(from_user=None, sender_chat=None)
+        self.assertIsNone(get_moderation_actor_id(message))
 
 
 class ActiveGroupMemberTests(unittest.TestCase):
