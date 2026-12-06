@@ -48,9 +48,9 @@ class GuardWarningCommandTests(unittest.TestCase):
 
     def test_warn_records_only_verified_active_member(self):
         message = self.make_message(args="Repeated spam")
-        with mock.patch.object(guard_bot, "add_warning") as add_warning, \\
-             mock.patch.object(guard_bot, "count_warnings", return_value=1), \\
-             mock.patch.object(guard_bot, "get_setting", return_value="3"), \\
+        with mock.patch.object(guard_bot, "add_warning") as add_warning, \
+             mock.patch.object(guard_bot, "count_warnings", return_value=1), \
+             mock.patch.object(guard_bot, "get_setting", return_value="3"), \
              mock.patch.object(guard_bot, "safe_log_action") as log_action:
             self.run_handler("warn_user", message)
         add_warning.assert_called_once_with(
@@ -85,7 +85,7 @@ class GuardWarningCommandTests(unittest.TestCase):
 
         message = self.make_message()
         message.bot.get_chat_member.side_effect = TelegramUnavailable("offline")
-        with mock.patch.object(guard_bot, "TelegramAPIError", TelegramUnavailable), \\
+        with mock.patch.object(guard_bot, "TelegramAPIError", TelegramUnavailable), \
              mock.patch.object(guard_bot, "add_warning") as add_warning:
             self.run_handler("warn_user", message)
         add_warning.assert_not_called()
@@ -109,8 +109,8 @@ class GuardWarningCommandTests(unittest.TestCase):
         for value in ("2", "10"):
             with self.subTest(value=value):
                 message = self.make_message(command="warnlimit", args=value)
-                with mock.patch.object(guard_bot, "ensure_group"), \\
-                     mock.patch.object(guard_bot, "set_setting") as set_setting, \\
+                with mock.patch.object(guard_bot, "ensure_group"), \
+                     mock.patch.object(guard_bot, "set_setting") as set_setting, \
                      mock.patch.object(guard_bot, "safe_log_action"):
                     self.run_handler("set_warning_limit", message)
                 set_setting.assert_called_once_with(-100123, "warning_limit", value)
@@ -120,7 +120,7 @@ class GuardWarningCommandTests(unittest.TestCase):
         for value in ("1", "11", "abc", ""):
             with self.subTest(value=value):
                 message = self.make_message(command="warnlimit", args=value)
-                with mock.patch.object(guard_bot, "ensure_group"), \\
+                with mock.patch.object(guard_bot, "ensure_group"), \
                      mock.patch.object(guard_bot, "set_setting") as set_setting:
                     self.run_handler("set_warning_limit", message)
                 set_setting.assert_not_called()
