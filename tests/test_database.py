@@ -1,6 +1,7 @@
 """Tests for the shared MLBB SQLite schema."""
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from app import database
@@ -41,6 +42,23 @@ class DatabaseTests(unittest.TestCase):
                 "WHERE type = 'table' AND name = 'groups'"
             ).fetchone()["count"]
         self.assertEqual(count, 1)
+
+    def test_connection_is_closed_after_context_exit(self):
+        connection = mock.MagicMock()
+        connection.__enter__.return_value = connection
+        with mock.patch.object(database.sqlite3, "connect", return_value=connection):
+            with database.get_connection():
+                pass
+        connection.close.assert_called_once_with()
+
+    def test_connection_is_closed_when_operation_raises(self):
+        connection = mock.MagicMock()
+        connection.__enter__.return_value = connection
+        with mock.patch.object(database.sqlite3, "connect", return_value=connection):
+            with self.assertRaises(RuntimeError):
+                with database.get_connection():
+                    raise RuntimeError("database operation failed")
+        connection.close.assert_called_once_with()
 
 
 if __name__ == "__main__":
