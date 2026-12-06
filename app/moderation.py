@@ -1,7 +1,7 @@
 """Pure helpers for MLBB GUARD moderation commands."""
 import re
 
-_DURATION_TOKEN = re.compile(r"(\d+)([mhd])", re.IGNORECASE)
+_DURATION_TOKEN = re.compile(r"(\\d+)([mhd])", re.IGNORECASE)
 _DURATION_UNITS = {"m": 60, "h": 3600, "d": 86400}
 MIN_MUTE_SECONDS = 60
 MAX_MUTE_SECONDS = 30 * 86400
@@ -23,15 +23,22 @@ def parse_duration(value):
         # Require each unit at most once and in descending order (e.g. 1h30m).
         if unit_rank >= previous_unit_rank:
             return None
-        amount = int(match.group(1))
+        try:
+            amount = int(match.group(1))
+        except ValueError:
+            # Python 3.11+ can reject extremely long decimal strings.
+            return None
         if amount <= 0:
             return None
         total += amount * _DURATION_UNITS[unit]
+        if total > MAX_MUTE_SECONDS:
+            return None
         previous_unit_rank = unit_rank
         position = match.end()
-    if position != len(text) or total < MIN_MUTE_SECONDS or total > MAX_MUTE_SECONDS:
+    if position != len(text) or total < MIN_MUTE_SECONDS:
         return None
     return total
+
 
 def build_unmute_permissions(default_permissions):
     """Return member send permissions matching the group's current defaults.
