@@ -78,7 +78,9 @@ class PlayerServiceTests(unittest.IsolatedAsyncioTestCase):
         calls = Mock()
         calls.start = AsyncMock()
         controller = Mock()
-        controller.run = AsyncMock()
+        async def keep_running():
+            await asyncio.Event().wait()
+        controller.run = keep_running
         controller.shutdown = AsyncMock()
         await run_service(client, calls, AsyncMock(), controller)
         controller.shutdown.assert_awaited_once_with()
@@ -97,9 +99,10 @@ class PlayerServiceTests(unittest.IsolatedAsyncioTestCase):
         controller.shutdown = AsyncMock()
 
         async def allow_controller_to_start():
-            await asyncio.sleep(0)
+            await asyncio.sleep(0.01)
 
-        await run_service(client, calls, allow_controller_to_start, controller)
+        with self.assertRaisesRegex(RuntimeError, "controller crashed"):
+            await run_service(client, calls, allow_controller_to_start, controller)
         controller.shutdown.assert_awaited_once_with()
         client.disconnect.assert_awaited_once_with()
 
