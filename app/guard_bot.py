@@ -382,7 +382,7 @@ def build_dispatcher(bot):
             return
         ensure_group(message.chat.id, message.chat.title)
         try:
-            limit = int(message.get_args().strip())
+            limit = int((message.get_args() or "").strip())
         except (TypeError, ValueError):
             await message.reply("روش استفاده: /warnlimit 3 (عدد بین ۲ تا ۱۰)")
             return
