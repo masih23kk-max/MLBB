@@ -186,6 +186,30 @@ class GuardHandlerTests(unittest.TestCase):
         asyncio.run(run())
 
 
+
+    def test_toggle_handler_accepts_command_with_bot_username(self):
+        async def run():
+            dispatcher = guard_bot.build_dispatcher(
+                Bot(token="123456:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi")
+            )
+            handler = next(
+                item.callback for item in dispatcher.message_handlers.handlers
+                if item.callback.__name__ == "toggle_settings"
+            )
+            message = self.make_message()
+            message.get_command = lambda: "/antilink_on@MLBBGuardBot"
+            message.from_user = SimpleNamespace(id=55)
+            message.reply = mock.AsyncMock()
+            with mock.patch.object(
+                guard_bot, "require_admin", new=mock.AsyncMock(return_value=True)
+            ), mock.patch.object(guard_bot, "ensure_group"), mock.patch.object(
+                guard_bot, "set_setting"
+            ) as set_setting, mock.patch.object(guard_bot, "safe_log_action"):
+                await handler(message)
+                set_setting.assert_called_once_with(-100123, "antilink_enabled", "1")
+        asyncio.run(run())
+
+
     def test_normalized_command_removes_slash_and_bot_username(self):
         message = SimpleNamespace(
             get_command=lambda: "/antilink_on@MLBBGuardBot"
