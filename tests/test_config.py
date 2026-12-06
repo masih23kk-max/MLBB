@@ -1,0 +1,41 @@
+"""Tests for environment-backed single-group configuration."""
+import os
+import unittest
+from unittest.mock import patch
+
+from app.config import _read_allowed_group_id
+
+
+class AllowedGroupConfigTests(unittest.TestCase):
+    def test_missing_or_blank_group_id_disables_group_access(self):
+        for value in (None, "", "   "):
+            with self.subTest(value=value):
+                environment = {} if value is None else {"ALLOWED_GROUP_ID": value}
+                with patch.dict(os.environ, environment, clear=True):
+                    self.assertIsNone(_read_allowed_group_id())
+
+    def test_negative_numeric_group_id_is_accepted(self):
+        with patch.dict(
+            os.environ, {"ALLOWED_GROUP_ID": " -1001234567890 "}, clear=True
+        ):
+            self.assertEqual(_read_allowed_group_id(), -1001234567890)
+
+    def test_non_numeric_group_id_is_rejected(self):
+        with patch.dict(
+            os.environ, {"ALLOWED_GROUP_ID": "not-a-group"}, clear=True
+        ):
+            with self.assertRaisesRegex(RuntimeError, "numeric Telegram group ID"):
+                _read_allowed_group_id()
+
+    def test_non_negative_group_id_is_rejected(self):
+        for value in ("0", "123456789"):
+            with self.subTest(value=value):
+                with patch.dict(
+                    os.environ, {"ALLOWED_GROUP_ID": value}, clear=True
+                ):
+                    with self.assertRaisesRegex(RuntimeError, "negative Telegram group ID"):
+                        _read_allowed_group_id()
+
+
+if __name__ == "__main__":
+    unittest.main()
