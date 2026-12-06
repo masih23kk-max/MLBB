@@ -18,7 +18,7 @@ MLBB is a Telegram bot project with two independent bots sharing a common core:
 - Admin-role verification errors currently skip automatic moderation for that message to avoid deleting an administrator's content during a Telegram API outage. This is a deliberate fail-open tradeoff: a temporary API failure can also let a non-admin message pass filters.
 - Warning history, per-group warning threshold (default 3), and manual warning cleanup.
 - Manual mute and unmute commands with validated durations from one minute to 30 days.
-- PLAYER currently has only its independent startup scaffold. Telegram Bot API polling alone does not provide live voice/video-chat streaming; that feature needs a separately designed and end-to-end tested implementation.
+- PLAYER now supports persistent, per-group queue metadata: `/add audio SOURCE TITLE`, `/add video SOURCE TITLE`, `/queue`, admin-only `/skip`, and admin-only `/clearqueue`. Queue entries are stored separately by group and are not media streams. Telegram Bot API polling alone does not provide live voice/video-chat streaming; that feature still needs a separately designed and end-to-end tested implementation.
 - GUARD is an early MVP, not a complete anti-spam/security product. Test it in a private group before using it in a live community.
 
 ## Requirements and setup
