@@ -1,4 +1,4 @@
-"""Environment-backed configuration for MLBB."""
+""""Environment-backed configuration for MLBB."""
 import os
 from pathlib import Path
 
@@ -14,6 +14,22 @@ def _resolve_database_path(value):
         path = PROJECT_ROOT / path
     return path
 
+
+def _read_allowed_group_id():
+    raw_value = os.getenv("ALLOWED_GROUP_ID", "").strip()
+    if not raw_value:
+        return None
+    try:
+        value = int(raw_value)
+    except ValueError:
+        raise RuntimeError("ALLOWED_GROUP_ID must be a numeric Telegram group ID")
+    if value >= 0:
+        raise RuntimeError("ALLOWED_GROUP_ID must be a negative Telegram group ID")
+    return value
+
+
+# Both bots are locked to this one private group. None means deny all groups.
+ALLOWED_GROUP_ID = _read_allowed_group_id()
 
 GUARD_BOT_TOKEN = os.getenv("GUARD_BOT_TOKEN", "").strip()
 PLAYER_BOT_TOKEN = os.getenv("PLAYER_BOT_TOKEN", "").strip()
