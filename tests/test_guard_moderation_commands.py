@@ -130,6 +130,33 @@ class GuardModerationCommandTests(unittest.TestCase):
         message.reply.assert_awaited_once()
         self.assertIn("مجوزهای پیش‌فرض", message.reply.await_args.args[0])
 
+    def test_unmute_refuses_partial_modern_group_permissions(self):
+        target = SimpleNamespace(id=77, is_bot=False, full_name="Member")
+        message = self.make_message("unmute", target)
+        message.bot.get_chat_member.return_value = SimpleNamespace(
+            status="member", is_member=True
+        )
+        message.bot.get_chat.return_value = SimpleNamespace(
+            permissions=SimpleNamespace(
+                can_send_messages=True,
+                can_send_polls=True,
+                can_send_other_messages=True,
+                can_add_web_page_previews=True,
+                can_send_audios=True,
+                can_send_documents=False,
+                can_send_photos=True,
+                can_send_videos=False,
+                can_send_video_notes=True,
+                # Telegram response is incomplete: voice-note permission absent.
+            )
+        )
+
+        self.run_with_admin("unmute_user", message)
+
+        message.bot.restrict_chat_member.assert_not_awaited()
+        message.reply.assert_awaited_once()
+        self.assertIn("مجوزهای پیش‌فرض", message.reply.await_args.args[0])
+
     def test_unban_refuses_user_who_is_not_banned(self):
         target = SimpleNamespace(id=77, is_bot=False, full_name="Member")
         message = self.make_message("unban", target)
