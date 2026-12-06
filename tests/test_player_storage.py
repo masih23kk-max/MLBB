@@ -1,0 +1,58 @@
+"""Tests for the MLBB PLAYER queue storage."""
+import tempfile
+import unittest
+from pathlib import Path
+
+from app import database, player_storage
+
+
+class PlayerStorageTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.original_path = database.DATABASE_PATH
+        database.DATABASE_PATH = Path(self.temp_dir.name) / "player.sqlite3"
+        database.initialize_database()
+        with database.get_connection() as connection:
+            connection.execute(
+                "INSERT INTO groups (chat_id, title) VALUES (?, ?)",
+                (-1001, "Group One"),
+            )
+            connection.execute(
+                "INSERT INTO groups (chat_id, title) VALUES (?, ?)",
+                (-1002, "Group Two"),
+            )
+
+    def tearDown(self):
+        database.DATABASE_PATH = self.original_path
+        self.temp_dir.cleanup()
+
+    def test_queue_is_isolated_between_groups(self):
+        player_storage.enqueue(-1001, 10, "audio", "file-a", "Song A")
+        player_storage.enqueue(-1002, 20, "video", "file-b", "Video B")
+        self.assertEqual([x["title"] for x in player_storage.get_queue(-1001)], ["Song A"])
+        self.assertEqual([x["title"] for x in player_storage.get_queue(-1002)], ["Video B"])
+
+    def test_pop_next_removes_only_first_item(self):
+        player_storage.enqueue(-1001, 10, "audio", "file-a", "First")
+        player_storage.enqueue(-1001, 10, "audio", "file-b", "Second")
+        self.assertEqual(player_storage.pop_next(-1001)["title"], "First")
+        self.assertEqual([x["title"] for x in player_storage.get_queue(-1001)], ["Second"])
+
+    def test_clear_queue_does_not_touch_other_groups(self):
+        player_storage.enqueue(-1001, 10, "audio", "file-a", "One")
+        player_storage.enqueue(-1002, 20, "audio", "file-b", "Two")
+        self.assertEqual(player_storage.clear_queue(-1001), 1)
+        self.assertEqual(player_storage.get_queue(-1001), [])
+        self.assertEqual(len(player_storage.get_queue(-1002)), 1)
+
+    def test_invalid_media_type_is_rejected(self):
+        with self.assertRaises(ValueError):
+            player_storage.enqueue(-1001, 10, "document", "file-a", "Bad")
+
+    def test_unknown_group_is_rejected(self):
+        with self.assertRaises(ValueError):
+            player_storage.enqueue(-9999, 10, "audio", "file-a", "Bad")
+
+
+if __name__ == "__main__":
+    unittest.main()
