@@ -79,17 +79,17 @@ def build_dispatcher(bot):
     @dispatcher.message_handler(commands=["start", "help"])
     async def start_help(message: types.Message):
         await message.answer(
-            "سلام! من MLBB GUARD هستم.\\n\\n"
-            "دستورهای مدیران در گروه:\\n"
-            "/guard_status - وضعیت محافظت\\n"
-            "/guard_on و /guard_off - روشن/خاموش کردن محافظت\\n"
-            "/antilink_on و /antilink_off - کنترل لینک‌ها\\n"
-            "/antispam_on و /antispam_off - کنترل ضداسپم\\n"
-            "/medialock_on و /medialock_off - محدودیت رسانه‌ها\\n"
-            "/warn [reason] - ثبت اخطار با ریپلای\\n"
-            "/warns و /clearwarns - مشاهده/پاک‌کردن سوابق اخطار\\n"
-            "/warnlimit 3 - تعیین سقف اخطار\\n"
-            "/mute 10m و /unmute - سکوت و رفع سکوت با ریپلای\\n\\n"
+            "سلام! من MLBB GUARD هستم.\n\n"
+            "دستورهای مدیران در گروه:\n"
+            "/guard_status - وضعیت محافظت\n"
+            "/guard_on و /guard_off - روشن/خاموش کردن محافظت\n"
+            "/antilink_on و /antilink_off - کنترل لینک‌ها\n"
+            "/antispam_on و /antispam_off - کنترل ضداسپم\n"
+            "/medialock_on و /medialock_off - محدودیت رسانه‌ها\n"
+            "/warn [reason] - ثبت اخطار با ریپلای\n"
+            "/warns و /clearwarns - مشاهده/پاک‌کردن سوابق اخطار\n"
+            "/warnlimit 3 - تعیین سقف اخطار\n"
+            "/mute 10m و /unmute - سکوت و رفع سکوت با ریپلای\n\n"
             "برای حذف پیام، ربات باید مدیر و دارای مجوز حذف پیام باشد؛ برای سکوت نیز به مجوز Restrict members نیاز دارد."
         )
 
@@ -172,7 +172,7 @@ def build_dispatcher(bot):
             target.full_name, total, limit
         )
         if total >= limit:
-            response += "\\nبه سقف اخطار رسیده است؛ مدیران می‌توانند با بررسی سوابق، درباره محدودسازی تصمیم بگیرند."
+            response += "\nبه سقف اخطار رسیده است؛ مدیران می‌توانند با بررسی سوابق، درباره محدودسازی تصمیم بگیرند."
         await message.reply(response)
 
     @dispatcher.message_handler(commands=["warnlimit"])
@@ -221,7 +221,7 @@ def build_dispatcher(bot):
             lines.append("{}. {} | {}".format(
                 index, item["reason"] or "بدون توضیح", item["created_at"]
             ))
-        await message.reply("\\n".join(lines))
+        await message.reply("\n".join(lines))
 
 
     @dispatcher.message_handler(commands=["mute"])
