@@ -25,20 +25,20 @@ class AllowedGroupTests(unittest.TestCase):
 
     def test_message_middleware_cancels_updates_from_other_groups(self):
         middleware = group_access.AllowedGroupMiddleware()
-        message = SimpleNamespace(chat=SimpleNamespace(id=-1009876543210))
+        message = SimpleNamespace(chat=SimpleNamespace(id=-1009876543210, type="supergroup"))
         with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
             with self.assertRaises(CancelHandler):
                 asyncio.run(middleware.on_process_message(message, {}))
 
     def test_message_middleware_allows_only_the_configured_group(self):
         middleware = group_access.AllowedGroupMiddleware()
-        message = SimpleNamespace(chat=SimpleNamespace(id=-1001234567890))
+        message = SimpleNamespace(chat=SimpleNamespace(id=-1001234567890, type="supergroup"))
         with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
             asyncio.run(middleware.on_process_message(message, {}))
 
     def test_membership_update_is_cancelled_before_handler_dispatch(self):
         middleware = group_access.AllowedGroupMiddleware()
-        chat = SimpleNamespace(id=-1009876543210)
+        chat = SimpleNamespace(id=-1009876543210, type="supergroup")
         update = SimpleNamespace(
             message=None,
             edited_message=None,
@@ -51,7 +51,7 @@ class AllowedGroupTests(unittest.TestCase):
 
     def test_pre_dispatch_rejects_all_message_update_variants_outside_group(self):
         middleware = group_access.AllowedGroupMiddleware()
-        denied_chat = SimpleNamespace(id=-1009876543210)
+        denied_chat = SimpleNamespace(id=-1009876543210, type="supergroup")
         variants = (
             "message", "edited_message", "channel_post", "edited_channel_post"
         )
@@ -75,7 +75,7 @@ class AllowedGroupTests(unittest.TestCase):
             edited_channel_post=None,
             my_chat_member=None,
             callback_query=SimpleNamespace(
-                message=SimpleNamespace(chat=SimpleNamespace(id=-1009876543210))
+                message=SimpleNamespace(chat=SimpleNamespace(id=-1009876543210, type="supergroup"))
             ),
         )
         with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
@@ -91,7 +91,7 @@ class AllowedGroupTests(unittest.TestCase):
             edited_channel_post=None,
             my_chat_member=None,
             callback_query=SimpleNamespace(
-                message=SimpleNamespace(chat=SimpleNamespace(id=-1001234567890))
+                message=SimpleNamespace(chat=SimpleNamespace(id=-1001234567890, type="supergroup"))
             ),
         )
         with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
@@ -103,7 +103,7 @@ class AllowedGroupTests(unittest.TestCase):
         dispatcher.middleware.setup(group_access.AllowedGroupMiddleware())
         update = SimpleNamespace(
             message=SimpleNamespace(
-                chat=SimpleNamespace(id=-1009876543210)
+                chat=SimpleNamespace(id=-1009876543210, type="supergroup")
             ),
             edited_message=None,
             channel_post=None,
@@ -114,6 +114,31 @@ class AllowedGroupTests(unittest.TestCase):
         with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
             with self.assertRaises(CancelHandler):
                 asyncio.run(dispatcher.updates_handler.notify(update))
+
+    def test_pre_dispatch_rejects_channel_even_if_id_matches(self):
+        middleware = group_access.AllowedGroupMiddleware()
+        update = SimpleNamespace(
+            message=SimpleNamespace(
+                chat=SimpleNamespace(id=-1001234567890, type="channel")
+            ),
+            edited_message=None,
+            channel_post=None,
+            edited_channel_post=None,
+            my_chat_member=None,
+            callback_query=None,
+        )
+        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
+            with self.assertRaises(CancelHandler):
+                asyncio.run(middleware.on_pre_process_update(update, {}))
+
+    def test_message_middleware_rejects_private_chat_even_if_id_matches(self):
+        middleware = group_access.AllowedGroupMiddleware()
+        message = SimpleNamespace(
+            chat=SimpleNamespace(id=-1001234567890, type="private")
+        )
+        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
+            with self.assertRaises(CancelHandler):
+                asyncio.run(middleware.on_process_message(message, {}))
 
     def test_pre_dispatch_rejects_updates_without_group_context(self):
         middleware = group_access.AllowedGroupMiddleware()
@@ -148,7 +173,7 @@ class AllowedGroupTests(unittest.TestCase):
 
     def test_authorized_membership_update_passes(self):
         middleware = group_access.AllowedGroupMiddleware()
-        chat = SimpleNamespace(id=-1001234567890)
+        chat = SimpleNamespace(id=-1001234567890, type="supergroup")
         update = SimpleNamespace(
             message=None,
             edited_message=None,
