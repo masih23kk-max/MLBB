@@ -97,6 +97,37 @@ class AllowedGroupTests(unittest.TestCase):
         with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
             asyncio.run(middleware.on_pre_process_update(update, {}))
 
+    def test_pre_dispatch_rejects_updates_without_group_context(self):
+        middleware = group_access.AllowedGroupMiddleware()
+        update = SimpleNamespace(
+            message=None,
+            edited_message=None,
+            channel_post=None,
+            edited_channel_post=None,
+            my_chat_member=None,
+            callback_query=None,
+            inline_query=SimpleNamespace(query="hello"),
+        )
+        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
+            with self.assertRaises(CancelHandler):
+                asyncio.run(middleware.on_pre_process_update(update, {}))
+
+    def test_pre_dispatch_rejects_inline_callback_without_chat_message(self):
+        middleware = group_access.AllowedGroupMiddleware()
+        update = SimpleNamespace(
+            message=None,
+            edited_message=None,
+            channel_post=None,
+            edited_channel_post=None,
+            my_chat_member=None,
+            callback_query=SimpleNamespace(
+                message=None, inline_message_id="inline-message-id"
+            ),
+        )
+        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
+            with self.assertRaises(CancelHandler):
+                asyncio.run(middleware.on_pre_process_update(update, {}))
+
     def test_authorized_membership_update_passes(self):
         middleware = group_access.AllowedGroupMiddleware()
         chat = SimpleNamespace(id=-1001234567890)
