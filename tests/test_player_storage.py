@@ -87,6 +87,20 @@ class PlayerStorageTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     operation()
 
+    def test_storage_denies_all_groups_when_allowlist_is_unset(self):
+        with patch.object(player_storage, "ALLOWED_GROUP_ID", None):
+            with self.assertRaises(ValueError):
+                player_storage.get_queue(-1001)
+            with self.assertRaises(ValueError):
+                player_storage.get_playback_state(-1001)
+            with self.assertRaises(ValueError):
+                player_storage.set_volume(-1001, 100)
+            with self.assertRaises(ValueError):
+                player_storage.enqueue(
+                    -1001, 10, "audio",
+                    "https://media.example.test/a.mp3", "Blocked"
+                )
+
     def test_unknown_group_is_rejected(self):
         with self.assertRaises(ValueError):
             player_storage.enqueue(-9999, 10, "audio", "https://media.example.test/a.mp3", "Bad")
