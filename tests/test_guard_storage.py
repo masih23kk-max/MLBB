@@ -1,4 +1,4 @@
-"""Tests for MLBB GUARD persistent settings and warning storage."""
+"""Tests for MLBB GUARD persistent settings, warnings, and spam detection."""
 import tempfile
 import unittest
 from pathlib import Path
@@ -31,6 +31,27 @@ class GuardStorageTests(unittest.TestCase):
         guard_storage.add_warning(100, 55, 9, "another reason")
         self.assertEqual(guard_storage.count_warnings(100, 55), 2)
         self.assertEqual(guard_storage.count_warnings(200, 55), 0)
+
+    def test_antispam_detects_repeated_message_for_same_user_and_group(self):
+        guard_storage.ensure_group(100, "Group A")
+        self.assertIsNone(guard_storage.record_message(100, 55, "hello", now=1000))
+        self.assertEqual(guard_storage.record_message(100, 55, " hello ", now=1005),
+                         "duplicate")
+        self.assertIsNone(guard_storage.record_message(200, 55, "hello", now=1005))
+
+    def test_antispam_detects_message_flood(self):
+        guard_storage.ensure_group(100, "Group A")
+        for index in range(6):
+            result = guard_storage.record_message(100, 55, "message {}".format(index),
+                                                  now=2000 + index)
+            self.assertIsNone(result)
+        self.assertEqual(guard_storage.record_message(100, 55, "seventh",
+                                                       now=2006), "flood")
+
+    def test_message_history_expires(self):
+        guard_storage.ensure_group(100, "Group A")
+        guard_storage.record_message(100, 55, "hello", now=1000)
+        self.assertIsNone(guard_storage.record_message(100, 55, "hello", now=1040))
 
 
 if __name__ == "__main__":
