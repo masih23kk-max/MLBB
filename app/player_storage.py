@@ -229,3 +229,48 @@ def get_all_playback_states():
                FROM playback_state ORDER BY chat_id"""
         ).fetchall()
         return [dict(row) for row in rows]
+
+
+def advance_after_end(chat_id, expected_item_id):
+    """Advance only if the ended item is still the group's current item.
+
+    Returns False when the event is stale, None when the queue is empty, or
+    the newly promoted item. The compare-and-update is atomic across processes.
+    """
+    if isinstance(chat_id, bool) or not isinstance(chat_id, int):
+        raise ValueError("chat_id must be an integer")
+    if isinstance(expected_item_id, bool) or not isinstance(expected_item_id, int):
+        raise ValueError("expected_item_id must be an integer")
+    with get_connection() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        state = connection.execute(
+            "SELECT status, item_id FROM playback_state WHERE chat_id = ?",
+            (chat_id,),
+        ).fetchone()
+        if (state is None or state["status"] != "playing"
+                or state["item_id"] != expected_item_id):
+            return False
+        row = connection.execute(
+            """SELECT id, chat_id, requested_by, media_type, source, title, created_at
+               FROM playback_queue WHERE chat_id = ? ORDER BY id LIMIT 1""",
+            (chat_id,),
+        ).fetchone()
+        if row is None:
+            connection.execute(
+                """UPDATE playback_state SET status = 'idle', item_id = NULL,
+                          requested_by = NULL, media_type = NULL, source = NULL,
+                          title = NULL, updated_at = CURRENT_TIMESTAMP
+                   WHERE chat_id = ?""",
+                (chat_id,),
+            )
+            return None
+        connection.execute("DELETE FROM playback_queue WHERE id = ?", (row["id"],))
+        connection.execute(
+            """UPDATE playback_state SET status = 'playing', item_id = ?,
+                      requested_by = ?, media_type = ?, source = ?, title = ?,
+                      updated_at = CURRENT_TIMESTAMP
+               WHERE chat_id = ?""",
+            (row["id"], row["requested_by"], row["media_type"], row["source"],
+             row["title"], chat_id),
+        )
+        return dict(row)
