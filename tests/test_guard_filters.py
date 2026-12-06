@@ -12,6 +12,12 @@ class GuardFilterTests(unittest.TestCase):
     def test_persian_arabic_variants_and_zero_width_are_normalized(self):
         self.assertEqual(normalize_text("كلمه\u200cي"), "کلمه ی")
 
+    def test_normalization_handles_arabic_diacritics_tatweel_and_letter_variants(self):
+        self.assertEqual(normalize_text("أَحْمَد كــتاب ة ۀ ئ"), "احمد کتاب ه ه ی")
+
+    def test_normalization_keeps_words_separated_by_directional_controls(self):
+        self.assertEqual(normalize_text("کلمه\u200fممنوع"), "کلمه ممنوع")
+
     def test_blocked_word_matches_whole_word_or_phrase(self):
         self.assertEqual(contains_blocked_word("این کلمه ممنوع است", ["کلمه ممنوع"]), "کلمه ممنوع")
         self.assertIsNone(contains_blocked_word("کلمات ممنوعه", ["کلمه"]))
