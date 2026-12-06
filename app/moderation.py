@@ -29,20 +29,46 @@ def parse_duration(value):
 def build_unmute_permissions(default_permissions):
     """Return member send permissions matching the group's current defaults.
 
-    None means Telegram did not provide the group's defaults; callers must
-    fail closed rather than granting every permission.
+    Prefer Bot API 6.5+ granular media permissions. Fall back to the legacy
+    can_send_media_messages field for older Telegram responses. None means
+    Telegram did not provide the group's defaults; callers must fail closed.
     """
     if default_permissions is None:
         return None
 
     fields = (
         "can_send_messages",
-        "can_send_media_messages",
         "can_send_polls",
         "can_send_other_messages",
         "can_add_web_page_previews",
     )
-    return {
+    result = {
         field: bool(getattr(default_permissions, field, False))
         for field in fields
     }
+
+    granular_media_fields = (
+        "can_send_audios",
+        "can_send_documents",
+        "can_send_photos",
+        "can_send_videos",
+        "can_send_video_notes",
+        "can_send_voice_notes",
+    )
+    granular_values = {
+        field: getattr(default_permissions, field, None)
+        for field in granular_media_fields
+    }
+    if any(value is not None for value in granular_values.values()):
+        result.update({
+            field: bool(value)
+            for field, value in granular_values.items()
+            if value is not None
+        })
+    else:
+        legacy_media = getattr(default_permissions, "can_send_media_messages", None)
+        if legacy_media is None:
+            return None
+        result["can_send_media_messages"] = bool(legacy_media)
+
+    return result
