@@ -44,7 +44,11 @@ MEDIA_CONTENT_TYPES = [
 
 
 async def is_group_admin(message):
-    if not message.chat or message.chat.type not in ("group", "supergroup"):
+    if (
+        not message.chat
+        or message.chat.type not in ("group", "supergroup")
+        or not message.from_user
+    ):
         return False
     try:
         member = await message.bot.get_chat_member(message.chat.id, message.from_user.id)
