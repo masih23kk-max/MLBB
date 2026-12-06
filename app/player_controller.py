@@ -22,6 +22,7 @@ class PlayerController:
         self.interval = max(0.25, float(interval))
         self._observed = {}
         self._started_at = {}
+        self._observed_volume = {}
         self.stream_transition_guard = 1.5
 
     async def reconcile_once(self):
@@ -64,6 +65,14 @@ class PlayerController:
                         await self.calls.leave_call(chat_id)
                     except Exception:
                         logger.info("No active group call to leave for chat %s", chat_id)
+                if status in ("playing", "paused"):
+                    volume = state.get("volume", 100)
+                    if self._observed_volume.get(chat_id) != volume:
+                        try:
+                            await self.calls.change_volume_call(chat_id, volume)
+                            self._observed_volume[chat_id] = volume
+                        except Exception:
+                            logger.exception("Could not apply PLAYER volume for chat %s", chat_id)
                 self._observed[chat_id] = (status, item_id)
             except Exception:
                 logger.exception("Could not apply PLAYER state for chat %s", chat_id)
@@ -78,6 +87,7 @@ class PlayerController:
                         logger.exception("Could not leave removed group call %s", chat_id)
                 self._observed.pop(chat_id, None)
                 self._started_at.pop(chat_id, None)
+                self._observed_volume.pop(chat_id, None)
 
     async def handle_stream_end(self, chat_id):
         """Advance the queue only if this event belongs to the current item."""
@@ -108,6 +118,7 @@ class PlayerController:
                     logger.exception("Could not leave group call %s on shutdown", chat_id)
         self._observed.clear()
         self._started_at.clear()
+        self._observed_volume.clear()
 
     async def run(self):
         """Continuously synchronize the database state with Telegram calls."""
