@@ -1,12 +1,14 @@
 """Entry point and moderation handlers for MLBB GUARD."""
 import logging
 import re
+from datetime import datetime, timedelta
 
 from aiogram import Bot, Dispatcher, executor, types
 from aiogram.utils.exceptions import BadRequest, TelegramAPIError
 
 from app.config import GUARD_BOT_TOKEN, LOG_LEVEL
 from app.database import initialize_database
+from app.moderation import parse_duration
 from app.guard_storage import (
     add_warning,
     count_warnings,
@@ -217,6 +219,80 @@ def build_dispatcher(bot):
                 index, item["reason"] or "بدون توضیح", item["created_at"]
             ))
         await message.reply("\\n".join(lines))
+
+
+    @dispatcher.message_handler(commands=["mute"])
+    async def mute_user(message: types.Message):
+        if not await require_admin(message):
+            return
+        if not message.reply_to_message or not message.reply_to_message.from_user:
+            await message.reply("برای سکوت، روی پیام عضو ریپلای کن و مثلاً /mute 10m بفرست.")
+            return
+        target = message.reply_to_message.from_user
+        if target.is_bot or target.id == message.from_user.id:
+            await message.reply("نمی‌توان این کاربر را بی‌صدا کرد.")
+            return
+        duration_text = (message.get_args() or "").strip()
+        seconds = parse_duration(duration_text)
+        if seconds is None:
+            await message.reply("مدت نامعتبر است. نمونه: /mute 10m یا /mute 1h30m (از ۱ دقیقه تا ۳۰ روز).")
+            return
+        try:
+            target_member = await message.bot.get_chat_member(message.chat.id, target.id)
+            if target_member.status in ("creator", "administrator"):
+                await message.reply("امکان بی‌صدا کردن مدیران گروه وجود ندارد.")
+                return
+            until = datetime.utcnow() + timedelta(seconds=seconds)
+            await message.bot.restrict_chat_member(
+                message.chat.id, target.id,
+                permissions=types.ChatPermissions(
+                    can_send_messages=False,
+                    can_send_media_messages=False,
+                    can_send_polls=False,
+                    can_send_other_messages=False,
+                    can_add_web_page_previews=False,
+                ),
+                until_date=until,
+            )
+            log_action(message.chat.id, message.from_user.id, target.id,
+                       "mute", "duration_seconds={}".format(seconds))
+            await message.reply("{} به مدت {} بی‌صدا شد.".format(target.full_name, duration_text))
+        except (BadRequest, TelegramAPIError) as exc:
+            logger.info("Mute failed in chat %s for user %s: %s", message.chat.id, target.id, exc)
+            await message.reply("عملیات سکوت انجام نشد. دسترسی Restrict members ربات و وضعیت عضو را بررسی کن.")
+
+    @dispatcher.message_handler(commands=["unmute"])
+    async def unmute_user(message: types.Message):
+        if not await require_admin(message):
+            return
+        if not message.reply_to_message or not message.reply_to_message.from_user:
+            await message.reply("برای رفع سکوت، روی پیام عضو ریپلای کن و /unmute بفرست.")
+            return
+        target = message.reply_to_message.from_user
+        if target.is_bot or target.id == message.from_user.id:
+            await message.reply("برای این کاربر نمی‌توان رفع سکوت انجام داد.")
+            return
+        try:
+            target_member = await message.bot.get_chat_member(message.chat.id, target.id)
+            if target_member.status in ("creator", "administrator"):
+                await message.reply("این کاربر مدیر گروه است و محدودیت سکوت ندارد.")
+                return
+            await message.bot.restrict_chat_member(
+                message.chat.id, target.id,
+                permissions=types.ChatPermissions(
+                    can_send_messages=True,
+                    can_send_media_messages=True,
+                    can_send_polls=True,
+                    can_send_other_messages=True,
+                    can_add_web_page_previews=True,
+                ),
+            )
+            log_action(message.chat.id, message.from_user.id, target.id,
+                       "unmute", "restrictions_cleared")
+            await message.reply("محدودیت سکوت {} برداشته شد.".format(target.full_name))
+        except (BadRequest, TelegramAPIError) as exc:
+            logger.info("Unmute failed in chat %s for user %s: %s", message.chat.id, target.id, exc)
+            await message.reply("رفع سکوت انجام نشد. دسترسی Restrict members ربات و وضعیت عضو را بررسی کن.")
 
     @dispatcher.message_handler(content_types=types.ContentTypes.TEXT)
     async def moderate_text(message: types.Message):
