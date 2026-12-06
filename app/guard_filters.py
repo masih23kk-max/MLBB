@@ -2,9 +2,9 @@
 import re
 
 LINK_RE = re.compile(
-    r"(https?://|www\\.|t\\.me/|telegram\\.me/|(?<![@\\w.-])"
-    r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+"
-    r"[a-z]{2,63}(?::[0-9]{1,5})?(?:/[^\\s]*)?)",
+    r"(https?://|www\.|t\.me/|telegram\.me/|(?<![@\w.-])"
+    r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+"
+    r"[a-z]{2,63}(?::[0-9]{1,5})?(?:/[^\s]*)?)",
     re.IGNORECASE,
 )
 PROMOTION_TERMS = (
