@@ -4,7 +4,7 @@ import unittest
 from types import SimpleNamespace
 
 from app.guard_filters import (
-    contains_blocked_word, is_advertisement, is_forwarded_message, normalize_text, LINK_RE,
+    contains_blocked_word, is_advertisement, is_forwarded_message, normalize_text, LINK_RE, contains_link,
 )
 
 
@@ -21,6 +21,16 @@ class GuardFilterTests(unittest.TestCase):
         self.assertIsNotNone(LINK_RE.search("sub.example.ir/path"))
         self.assertIsNone(LINK_RE.search("user@example.com"))
         self.assertIsNone(LINK_RE.search("ordinary conversation"))
+
+    def test_hidden_text_link_is_detected_from_telegram_entity(self):
+        hidden = SimpleNamespace(type="text_link", url="https://malicious.example")
+        self.assertTrue(contains_link("برای اطلاعات بیشتر اینجا کلیک کن", [hidden]))
+        self.assertTrue(is_advertisement(
+            "خرید از اینجا", [hidden]
+        ))
+        self.assertFalse(contains_link(
+            "متن عادی", [SimpleNamespace(type="bold", url=None)]
+        ))
 
     def test_forward_detection_handles_forwarded_and_regular_messages(self):
         self.assertTrue(is_forwarded_message(SimpleNamespace(forward_date=123)))
