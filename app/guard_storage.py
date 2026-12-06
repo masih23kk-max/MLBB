@@ -1,9 +1,9 @@
 """Persistence helpers for MLBB GUARD group settings and moderation."""
 import hashlib
-import re
 import time
 
 from app.database import get_connection
+from app.guard_filters import normalize_text
 
 DEFAULT_SETTINGS = {
     "guard_enabled": "1",
@@ -104,7 +104,7 @@ def log_action(chat_id, actor_id, target_user_id, action, details=""):
 def record_message(chat_id, user_id, content, now=None):
     """Return 'duplicate', 'flood', or None for a normal message."""
     now = time.time() if now is None else float(now)
-    normalized = re.sub(r"\s+", " ", (content or "").strip().lower())
+    normalized = normalize_text(content)
     if not normalized:
         normalized = "[media]"
     fingerprint = hashlib.sha256(normalized.encode("utf-8")).hexdigest()
