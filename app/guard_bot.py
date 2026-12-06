@@ -6,7 +6,8 @@ from datetime import datetime, timedelta
 from aiogram import Bot, Dispatcher, executor, types
 from aiogram.utils.exceptions import BadRequest, TelegramAPIError
 
-from app.config import GUARD_BOT_TOKEN, LOG_LEVEL
+from app.config import ALLOWED_GROUP_ID, GUARD_BOT_TOKEN, LOG_LEVEL
+from app.group_access import AllowedGroupMiddleware, is_allowed_group
 from app.database import initialize_database
 from app.moderation import build_unmute_permissions, parse_duration
 from app.guard_filters import (
@@ -183,6 +184,7 @@ def safe_log_action(chat_id, actor_id, target_user_id, action, details=""):
 
 def build_dispatcher(bot):
     dispatcher = Dispatcher(bot)
+    dispatcher.middleware.setup(AllowedGroupMiddleware())
 
     @dispatcher.message_handler(commands=["start", "help"])
     async def start_help(message: types.Message):
@@ -220,7 +222,7 @@ def build_dispatcher(bot):
     async def bot_membership_changed(update: types.ChatMemberUpdated):
         try:
             chat = update.chat
-            if chat.type not in ("group", "supergroup"):
+            if chat.type not in ("group", "supergroup") or not is_allowed_group(chat.id):
                 return
             if update.new_chat_member.status in ("member", "administrator"):
                 ensure_group(chat.id, chat.title)
@@ -870,6 +872,8 @@ def build_dispatcher(bot):
 def main():
     if not GUARD_BOT_TOKEN:
         raise SystemExit("GUARD_BOT_TOKEN is missing. Configure it in your local .env file.")
+    if ALLOWED_GROUP_ID is None:
+        raise SystemExit("ALLOWED_GROUP_ID is missing. Set your private group's numeric ID in .env.")
     initialize_database()
     bot = Bot(token=GUARD_BOT_TOKEN)
     dispatcher = build_dispatcher(bot)
