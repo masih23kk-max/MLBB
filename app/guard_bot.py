@@ -163,6 +163,7 @@ def build_dispatcher(bot):
             "سلام! من MLBB GUARD هستم.\n\n"
             "دستورهای مدیران در گروه:\n"
             "/guard_status - نمایش وضعیت محافظت\n"
+            "/guard_permissions - بررسی دسترسی‌های ربات\n"
             "/guard_on و /guard_off - روشن/خاموش کردن محافظت\n"
             "/antilink_on و /antilink_off - کنترل لینک‌ها\n"
             "/antispam_on و /antispam_off - کنترل ضداسپم\n"
@@ -265,9 +266,9 @@ def build_dispatcher(bot):
             return
         permissions = get_bot_permission_status(bot_member)
         await message.reply(
-            "وضعیت دسترسی MLBB GUARD:\\n"
-            "مدیر گروه: {}\\n"
-            "حذف پیام: {}\\n"
+            "وضعیت دسترسی MLBB GUARD:\n"
+            "مدیر گروه: {}\n"
+            "حذف پیام: {}\n"
             "محدودسازی اعضا: {}".format(
                 "دارد" if permissions["is_admin"] else "ندارد",
                 "دارد" if permissions["can_delete_messages"] else "ندارد",
