@@ -25,3 +25,24 @@ def parse_duration(value):
     if position != len(text) or total < MIN_MUTE_SECONDS or total > MAX_MUTE_SECONDS:
         return None
     return total
+
+def build_unmute_permissions(default_permissions):
+    """Return member send permissions matching the group's current defaults.
+
+    None means Telegram did not provide the group's defaults; callers must
+    fail closed rather than granting every permission.
+    """
+    if default_permissions is None:
+        return None
+
+    fields = (
+        "can_send_messages",
+        "can_send_media_messages",
+        "can_send_polls",
+        "can_send_other_messages",
+        "can_add_web_page_previews",
+    )
+    return {
+        field: bool(getattr(default_permissions, field, False))
+        for field in fields
+    }
