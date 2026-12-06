@@ -27,6 +27,11 @@ class GuardFilterTests(unittest.TestCase):
         self.assertFalse(is_advertisement("https://example.com"))
         self.assertFalse(is_advertisement("فروش ویژه بدون لینک"))
 
+    def test_ad_filter_requires_a_complete_promotion_phrase(self):
+        self.assertFalse(is_advertisement("فروشنده معتبر https://example.com"))
+        self.assertFalse(is_advertisement("buy nowhere https://example.com"))
+        self.assertTrue(is_advertisement("خرید https://example.com"))
+
 
 if __name__ == "__main__":
     unittest.main()
