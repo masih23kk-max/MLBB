@@ -43,6 +43,22 @@ def get_setting(chat_id, key, default=None):
 
 
 def set_setting(chat_id, key, value):
+    """Persist only known settings with values valid for their setting type."""
+    if key not in DEFAULT_SETTINGS:
+        raise ValueError("Unknown group setting: {}".format(key))
+
+    normalized_value = str(value)
+    if key == "warning_limit":
+        try:
+            numeric_value = int(normalized_value)
+        except (TypeError, ValueError):
+            raise ValueError("warning_limit must be an integer from 2 to 10")
+        if numeric_value < 2 or numeric_value > 10:
+            raise ValueError("warning_limit must be an integer from 2 to 10")
+        normalized_value = str(numeric_value)
+    elif normalized_value not in ("0", "1"):
+        raise ValueError("{} must be '0' or '1'".format(key))
+
     with get_connection() as connection:
         connection.execute(
             "INSERT INTO group_settings "
@@ -50,7 +66,7 @@ def set_setting(chat_id, key, value):
             "ON CONFLICT(chat_id, setting_key) DO UPDATE SET "
             "setting_value = excluded.setting_value, "
             "updated_at = CURRENT_TIMESTAMP",
-            (chat_id, key, str(value)),
+            (chat_id, key, normalized_value),
         )
 
 
