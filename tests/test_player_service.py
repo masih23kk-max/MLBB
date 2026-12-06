@@ -3,8 +3,9 @@ import asyncio
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
+from app import player_service
 from app.player_service import build_runtime, run_service
 
 
@@ -126,6 +127,36 @@ class PlayerServiceTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(RuntimeError):
             await run_service(client, calls, AsyncMock())
         client.disconnect.assert_awaited_once_with()
+
+
+    async def test_async_main_rejects_missing_group_before_database_or_client_start(self):
+        with patch.object(player_service, "ALLOWED_GROUP_ID", None), \
+             patch.object(player_service, "initialize_database") as initialize, \
+             patch.object(player_service, "build_runtime") as build:
+            with self.assertRaisesRegex(RuntimeError, "ALLOWED_GROUP_ID"):
+                await player_service.async_main()
+        initialize.assert_not_called()
+        build.assert_not_called()
+
+    async def test_async_main_initializes_database_before_building_runtime(self):
+        events = []
+        client = Mock()
+        calls = Mock()
+        controller = Mock()
+        controller.shutdown = AsyncMock()
+        async def fake_run_service(given_client, given_calls, controller=None):
+            events.append(("run", given_client, given_calls, controller))
+        with patch.object(player_service, "ALLOWED_GROUP_ID", -1001), \
+             patch.object(player_service, "initialize_database", side_effect=lambda: events.append(("database",))), \
+             patch.object(player_service, "build_runtime", side_effect=lambda *args: (events.append(("build",)) or (client, calls))), \
+             patch.object(player_service, "PlayerController", return_value=controller), \
+             patch.object(player_service, "register_stream_end_handler") as register, \
+             patch.object(player_service, "run_service", side_effect=fake_run_service):
+            await player_service.async_main()
+        self.assertEqual(events[0], ("database",))
+        self.assertEqual(events[1], ("build",))
+        self.assertEqual(events[2][0], "run")
+        register.assert_called_once_with(calls, controller)
 
 
 if __name__ == "__main__":
