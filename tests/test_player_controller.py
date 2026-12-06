@@ -1,7 +1,7 @@
 """Tests for synchronizing PLAYER database state with Telegram calls."""
 import unittest
 import time
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 from app import group_access
 from app.player_controller import PlayerController
@@ -20,7 +20,7 @@ def state(status="playing", item_id=1, source="https://example.test/a.mp3"):
 
 class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        self.group_access_patcher = __import__("unittest.mock", fromlist=["patch"]).patch.object(
+        self.group_access_patcher = patch.object(
             group_access, "ALLOWED_GROUP_ID", -1001
         )
         self.group_access_patcher.start()
