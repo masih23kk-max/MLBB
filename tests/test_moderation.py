@@ -1,6 +1,8 @@
 """Tests for MLBB GUARD moderation helpers."""
 import unittest
 
+from aiogram import types
+
 from app.moderation import build_unmute_permissions, parse_duration
 
 
@@ -76,6 +78,19 @@ class BuildUnmutePermissionsTests(unittest.TestCase):
         self.assertEqual(permissions["can_send_voice_notes"], False)
         self.assertNotIn("can_send_media_messages", permissions)
 
+
+
+class AiogramPermissionCompatibilityTests(unittest.TestCase):
+    def test_pinned_aiogram_accepts_legacy_media_restriction_fields(self):
+        permissions = types.ChatPermissions(
+            can_send_messages=False,
+            can_send_media_messages=False,
+            can_send_polls=False,
+            can_send_other_messages=False,
+            can_add_web_page_previews=False,
+        )
+        self.assertFalse(permissions.can_send_messages)
+        self.assertFalse(permissions.can_send_media_messages)
 
 if __name__ == "__main__":
     unittest.main()
