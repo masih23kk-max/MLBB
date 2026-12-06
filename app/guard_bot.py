@@ -10,6 +10,8 @@ from app.database import initialize_database
 from app.guard_storage import (
     add_warning,
     count_warnings,
+    clear_warnings,
+    get_warning_history,
     ensure_group,
     get_setting,
     log_action,
@@ -160,9 +162,61 @@ def build_dispatcher(bot):
         add_warning(message.chat.id, target.id, message.from_user.id, reason)
         total = count_warnings(message.chat.id, target.id)
         log_action(message.chat.id, message.from_user.id, target.id, "warn", reason)
-        await message.reply("به {} اخطار داده شد. تعداد اخطارها در این گروه: {}".format(
-            target.full_name, total
-        ))
+        limit = int(get_setting(message.chat.id, "warning_limit", "3"))
+        response = "به {} اخطار داده شد. تعداد اخطارها: {}/{}.".format(
+            target.full_name, total, limit
+        )
+        if total >= limit:
+            response += "\\nبه سقف اخطار رسیده است؛ مدیران می‌توانند با بررسی سوابق، درباره محدودسازی تصمیم بگیرند."
+        await message.reply(response)
+
+    @dispatcher.message_handler(commands=["warnlimit"])
+    async def set_warning_limit(message: types.Message):
+        if not await require_admin(message):
+            return
+        ensure_group(message.chat.id, message.chat.title)
+        try:
+            limit = int(message.get_args().strip())
+        except (TypeError, ValueError):
+            await message.reply("روش استفاده: /warnlimit 3 (عدد بین ۲ تا ۱۰)")
+            return
+        if limit < 2 or limit > 10:
+            await message.reply("سقف اخطار باید عددی بین ۲ تا ۱۰ باشد.")
+            return
+        set_setting(message.chat.id, "warning_limit", str(limit))
+        log_action(message.chat.id, message.from_user.id, None,
+                   "set_warning_limit", str(limit))
+        await message.reply("سقف اخطار این گروه روی {} تنظیم شد.".format(limit))
+
+    @dispatcher.message_handler(commands=["warns", "clearwarns"])
+    async def warning_management(message: types.Message):
+        if not await require_admin(message):
+            return
+        if not message.reply_to_message or not message.reply_to_message.from_user:
+            await message.reply("این دستور را در پاسخ به پیام کاربر بفرست.")
+            return
+        target = message.reply_to_message.from_user
+        if target.is_bot:
+            await message.reply("برای ربات‌ها سابقه اخطار نمایش داده نمی‌شود.")
+            return
+        command = message.get_command().lower()
+        if command == "/clearwarns":
+            removed = clear_warnings(message.chat.id, target.id)
+            log_action(message.chat.id, message.from_user.id, target.id,
+                       "clear_warnings", "removed={}".format(removed))
+            await message.reply("تعداد {} اخطار از سوابق کاربر پاک شد.".format(removed))
+            return
+        total = count_warnings(message.chat.id, target.id)
+        history = get_warning_history(message.chat.id, target.id, limit=5)
+        if not history:
+            await message.reply("این کاربر در این گروه اخطاری ندارد.")
+            return
+        lines = ["تعداد کل اخطارها: {}".format(total)]
+        for index, item in enumerate(history, 1):
+            lines.append("{}. {} | {}".format(
+                index, item["reason"] or "بدون توضیح", item["created_at"]
+            ))
+        await message.reply("\\n".join(lines))
 
     @dispatcher.message_handler(content_types=types.ContentTypes.TEXT)
     async def moderate_text(message: types.Message):
