@@ -1,6 +1,5 @@
 """Entry point and moderation handlers for MLBB GUARD."""
 import logging
-import re
 import sqlite3
 from datetime import datetime, timedelta
 
@@ -10,7 +9,9 @@ from aiogram.utils.exceptions import BadRequest, TelegramAPIError
 from app.config import GUARD_BOT_TOKEN, LOG_LEVEL
 from app.database import initialize_database
 from app.moderation import build_unmute_permissions, parse_duration
-from app.guard_filters import contains_blocked_word, is_advertisement, is_forwarded_message
+from app.guard_filters import (
+    LINK_RE, contains_blocked_word, is_advertisement, is_forwarded_message,
+)
 from app.guard_storage import (
     add_warning,
     add_blocked_word,
@@ -31,7 +32,6 @@ from app.guard_storage import (
 
 logging.basicConfig(level=getattr(logging, LOG_LEVEL, logging.INFO))
 logger = logging.getLogger(__name__)
-LINK_RE = re.compile(r"(https?://|www\.|t\.me/|telegram\.me/)", re.IGNORECASE)
 MEDIA_CONTENT_TYPES = [
     types.ContentType.PHOTO,
     types.ContentType.VIDEO,
