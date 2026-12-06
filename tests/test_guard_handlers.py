@@ -79,6 +79,33 @@ class GuardHandlerTests(unittest.TestCase):
         deleted.assert_awaited_once()
         self.assertEqual(deleted.await_args.args[1], "delete_link")
 
+    def test_antispam_checks_media_without_caption(self):
+        async def run():
+            message = self.make_message(
+                caption=None,
+                from_user=SimpleNamespace(id=55),
+            )
+            settings = {
+                "guard_enabled": "1",
+                "forwardlock_enabled": "0",
+                "medialock_enabled": "0",
+                "antispam_enabled": "1",
+            }
+            with mock.patch.object(guard_bot, "ensure_group"), \
+                 mock.patch.object(guard_bot, "get_setting",
+                                   side_effect=lambda chat_id, key, default=None:
+                                   settings.get(key, default)), \
+                 mock.patch.object(guard_bot, "is_sender_admin",
+                                   new=mock.AsyncMock(return_value=False)), \
+                 mock.patch.object(guard_bot, "record_message",
+                                   return_value="duplicate") as record, \
+                 mock.patch.object(guard_bot, "safe_delete",
+                                   new=mock.AsyncMock()) as delete:
+                await self.handlers["moderate_media"](message)
+                record.assert_called_once_with(-100123, 55, "[media]")
+                delete.assert_awaited_once_with(message, "delete_duplicate", "duplicate")
+        asyncio.run(run())
+
     def test_media_handler_does_not_lookup_admin_when_no_filter_applies(self):
         async def run():
             message = self.make_message(caption=None)
