@@ -177,3 +177,44 @@ def stop_playback(chat_id):
             (chat_id,),
         )
         return cursor.rowcount == 1
+
+
+def skip_current(chat_id):
+    """Atomically replace the current item with the next queued item.
+
+    If no current item exists, the next queued item becomes current. Metadata
+    only is changed; this function does not control an actual media stream.
+    """
+    if isinstance(chat_id, bool) or not isinstance(chat_id, int):
+        raise ValueError("chat_id must be an integer")
+    with get_connection() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        row = connection.execute(
+            """SELECT id, chat_id, requested_by, media_type, source, title, created_at
+               FROM playback_queue WHERE chat_id = ? ORDER BY id LIMIT 1""",
+            (chat_id,),
+        ).fetchone()
+        if row is None:
+            connection.execute(
+                """UPDATE playback_state SET status = 'idle', item_id = NULL,
+                          requested_by = NULL, media_type = NULL, source = NULL,
+                          title = NULL, updated_at = CURRENT_TIMESTAMP
+                   WHERE chat_id = ?""",
+                (chat_id,),
+            )
+            return None
+        connection.execute("DELETE FROM playback_queue WHERE id = ?", (row["id"],))
+        connection.execute(
+            """INSERT INTO playback_state
+               (chat_id, status, item_id, requested_by, media_type, source, title,
+                updated_at)
+               VALUES (?, 'playing', ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+               ON CONFLICT(chat_id) DO UPDATE SET
+                 status = 'playing', item_id = excluded.item_id,
+                 requested_by = excluded.requested_by,
+                 media_type = excluded.media_type, source = excluded.source,
+                 title = excluded.title, updated_at = CURRENT_TIMESTAMP""",
+            (chat_id, row["id"], row["requested_by"], row["media_type"],
+             row["source"], row["title"]),
+        )
+        return dict(row)
