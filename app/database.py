@@ -145,6 +145,14 @@ def initialize_database():
         FOREIGN KEY (chat_id) REFERENCES groups(chat_id) ON DELETE CASCADE
     );
 
+
+    CREATE TABLE IF NOT EXISTS playback_volume (
+        chat_id INTEGER PRIMARY KEY,
+        volume INTEGER NOT NULL DEFAULT 100 CHECK (volume BETWEEN 1 AND 200),
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (chat_id) REFERENCES groups(chat_id) ON DELETE CASCADE
+    );
+
     CREATE INDEX IF NOT EXISTS idx_playback_sessions_chat_updated
         ON playback_sessions(chat_id, updated_at);
     CREATE INDEX IF NOT EXISTS idx_subscriptions_owner_status_expiry
