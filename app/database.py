@@ -27,7 +27,7 @@ def _execute_schema(connection, schema):
     schema initialization all-or-nothing; get_connection() commits on success
     and rolls back if any statement raises.
     """
-    connection.executescript("BEGIN IMMEDIATE;\\n" + schema)
+    connection.executescript("BEGIN IMMEDIATE;\n" + schema)
 
 
 def initialize_database():
