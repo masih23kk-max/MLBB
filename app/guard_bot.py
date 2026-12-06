@@ -9,8 +9,13 @@ from aiogram.utils.exceptions import BadRequest, TelegramAPIError
 from app.config import GUARD_BOT_TOKEN, LOG_LEVEL
 from app.database import initialize_database
 from app.moderation import parse_duration
+from app.guard_filters import contains_blocked_word, is_advertisement
 from app.guard_storage import (
     add_warning,
+    add_blocked_word,
+    remove_blocked_word,
+    list_blocked_words,
+    get_blocked_words,
     count_warnings,
     clear_warnings,
     get_warning_history,
@@ -130,7 +135,8 @@ def build_dispatcher(bot):
 
     @dispatcher.message_handler(commands=[
         "guard_on", "guard_off", "antilink_on", "antilink_off",
-        "antispam_on", "antispam_off", "medialock_on", "medialock_off",
+        "antispam_on", "antispam_off", "medialock_on", "medialock_off", "wordfilter_on", "wordfilter_off",
+        "adfilter_on", "adfilter_off",
     ])
     async def toggle_settings(message: types.Message):
         if not await require_admin(message):
@@ -142,6 +148,8 @@ def build_dispatcher(bot):
             "antilink_": "antilink_enabled",
             "antispam_": "antispam_enabled",
             "medialock_": "medialock_enabled",
+            "wordfilter_": "wordfilter_enabled",
+            "adfilter_": "adfilter_enabled",
         }
         key = next(value for prefix, value in prefixes.items()
                    if command.startswith(prefix))
@@ -354,6 +362,39 @@ def build_dispatcher(bot):
             logger.info("Unban failed in chat %s for user %s: %s", message.chat.id, target.id, exc)
             await message.reply("رفع مسدودی انجام نشد. دسترسی Restrict members ربات و وضعیت عضو را بررسی کن.")
 
+
+    @dispatcher.message_handler(commands=["addword", "delword", "words"])
+    async def manage_blocked_words(message: types.Message):
+        if not await require_admin(message):
+            return
+        ensure_group(message.chat.id, message.chat.title)
+        command = message.get_command().lower()
+        if command == "/words":
+            words = list_blocked_words(message.chat.id)
+            if not words:
+                await message.reply("فهرست کلمات ممنوعه این گروه خالی است.")
+            else:
+                await message.reply("کلمات ممنوعه:\n" + "\n".join(words))
+            return
+        word = (message.get_args() or "").strip()
+        if not word or len(word) > 60:
+            await message.reply("یک کلمه یا عبارت تا ۶۰ نویسه وارد کن. نمونه: /addword کلمه")
+            return
+        if command == "/addword":
+            added = add_blocked_word(message.chat.id, word, message.from_user.id)
+            if added:
+                log_action(message.chat.id, message.from_user.id, None, "add_blocked_word", word)
+                await message.reply("این عبارت به فهرست ممنوعه اضافه شد.")
+            else:
+                await message.reply("این عبارت قبلاً ثبت شده یا معتبر نیست.")
+        else:
+            removed = remove_blocked_word(message.chat.id, word)
+            if removed:
+                log_action(message.chat.id, message.from_user.id, None, "remove_blocked_word", word)
+                await message.reply("عبارت از فهرست ممنوعه حذف شد.")
+            else:
+                await message.reply("این عبارت در فهرست ممنوعه نبود.")
+
     @dispatcher.message_handler(content_types=types.ContentTypes.TEXT)
     async def moderate_text(message: types.Message):
         if message.chat.type not in ("group", "supergroup") or not message.from_user:
@@ -364,6 +405,14 @@ def build_dispatcher(bot):
         if await is_sender_admin(message):
             return
         text_value = message.text or ""
+        if get_setting(message.chat.id, "wordfilter_enabled", "0") == "1":
+            matched_word = contains_blocked_word(text_value, get_blocked_words(message.chat.id))
+            if matched_word:
+                await safe_delete(message, "delete_blocked_word", "matched={}".format(matched_word))
+                return
+        if get_setting(message.chat.id, "adfilter_enabled", "0") == "1" and is_advertisement(text_value):
+            await safe_delete(message, "delete_advertisement", "promotional link detected")
+            return
         if get_setting(message.chat.id, "antilink_enabled", "0") == "1" and LINK_RE.search(text_value):
             await safe_delete(message, "delete_link", "link detected")
             return
