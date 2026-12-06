@@ -193,6 +193,38 @@ class GuardStorageTests(unittest.TestCase):
             ).fetchone()
         self.assertEqual(row["title"], "Updated title")
 
+    def test_readding_group_preserves_settings_warnings_and_moderation_history(self):
+        chat_id = -1001234567890
+        guard_storage.ensure_group(chat_id, "Private group")
+        guard_storage.set_setting(chat_id, "antilink_enabled", "1")
+        guard_storage.add_warning(chat_id, 501, 900, "first warning")
+        guard_storage.log_action(chat_id, 900, 501, "warn", "first warning")
+        guard_storage.add_blocked_word(chat_id, "عبارت ممنوع", 900)
+
+        # A later my_chat_member update after the bot is re-added calls
+        # ensure_group again. It must not reset the existing group data.
+        guard_storage.ensure_group(chat_id, "Private group renamed")
+
+        self.assertEqual(
+            guard_storage.get_setting(chat_id, "antilink_enabled"), "1"
+        )
+        self.assertEqual(guard_storage.count_warnings(chat_id, 501), 1)
+        self.assertEqual(
+            guard_storage.get_warning_history(chat_id, 501)[0]["reason"],
+            "first warning",
+        )
+        self.assertEqual(
+            guard_storage.list_blocked_words(chat_id), ["عبارت ممنوع"]
+        )
+        self.assertEqual(
+            guard_storage.get_moderation_log(chat_id)[0]["action"], "warn"
+        )
+        with database.get_connection() as connection:
+            group = connection.execute(
+                "SELECT title FROM groups WHERE chat_id = ?", (chat_id,)
+            ).fetchone()
+        self.assertEqual(group["title"], "Private group renamed")
+
     def test_blocked_word_uniqueness_is_case_and_normalization_safe(self):
         guard_storage.ensure_group(100, "Group A")
         self.assertTrue(guard_storage.add_blocked_word(100, "TestWord", 9))
