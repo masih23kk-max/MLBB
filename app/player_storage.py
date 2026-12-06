@@ -218,3 +218,14 @@ def skip_current(chat_id):
              row["source"], row["title"]),
         )
         return dict(row)
+
+
+def get_all_playback_states():
+    """Return saved playback states for all groups, including idle groups."""
+    with get_connection() as connection:
+        rows = connection.execute(
+            """SELECT chat_id, status, item_id, requested_by, media_type,
+                      source, title, updated_at
+               FROM playback_state ORDER BY chat_id"""
+        ).fetchall()
+        return [dict(row) for row in rows]
