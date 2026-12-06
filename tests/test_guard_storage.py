@@ -68,6 +68,26 @@ class GuardStorageTests(unittest.TestCase):
         self.assertEqual(guard_storage.get_setting(100, "warning_limit"), "5")
         self.assertEqual(guard_storage.get_setting(200, "warning_limit"), "3")
 
+    def test_set_setting_rejects_unknown_setting_keys(self):
+        guard_storage.ensure_group(100, "Group A")
+        with self.assertRaises(ValueError):
+            guard_storage.set_setting(100, "unexpected_setting", "1")
+        self.assertIsNone(guard_storage.get_setting(100, "unexpected_setting"))
+
+    def test_set_setting_rejects_invalid_boolean_values(self):
+        guard_storage.ensure_group(100, "Group A")
+        with self.assertRaises(ValueError):
+            guard_storage.set_setting(100, "antilink_enabled", "yes")
+        self.assertEqual(guard_storage.get_setting(100, "antilink_enabled"), "0")
+
+    def test_set_setting_rejects_invalid_warning_limits(self):
+        guard_storage.ensure_group(100, "Group A")
+        for value in ("1", "11", "three", ""):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    guard_storage.set_setting(100, "warning_limit", value)
+        self.assertEqual(guard_storage.get_setting(100, "warning_limit"), "3")
+
     def test_blocked_words_are_scoped_to_group_and_normalized(self):
         guard_storage.ensure_group(100, "Group A")
         guard_storage.ensure_group(200, "Group B")
