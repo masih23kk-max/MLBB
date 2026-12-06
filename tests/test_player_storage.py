@@ -32,10 +32,8 @@ class PlayerStorageTests(unittest.TestCase):
 
     def test_group_volume_defaults_and_is_isolated(self):
         self.assertEqual(player_storage.get_volume(-1001), 100)
-        self.assertEqual(player_storage.get_volume(-1002), 100)
         self.assertEqual(player_storage.set_volume(-1001, 70), 70)
         self.assertEqual(player_storage.get_volume(-1001), 70)
-        self.assertEqual(player_storage.get_volume(-1002), 100)
 
     def test_group_volume_rejects_out_of_range_values(self):
         for value in (201, -1, True, "50"):
@@ -54,24 +52,11 @@ class PlayerStorageTests(unittest.TestCase):
         states = player_storage.get_all_playback_states()
         self.assertEqual(states[0]["volume"], 85)
 
-    def test_queue_is_isolated_between_groups(self):
-        player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/a.mp3", "Song A")
-        player_storage.enqueue(-1002, 20, "video", "https://media.example.test/b.mp3", "Video B")
-        self.assertEqual([x["title"] for x in player_storage.get_queue(-1001)], ["Song A"])
-        self.assertEqual([x["title"] for x in player_storage.get_queue(-1002)], ["Video B"])
-
     def test_pop_next_removes_only_first_item(self):
         player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/a.mp3", "First")
         player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/b.mp3", "Second")
         self.assertEqual(player_storage.pop_next(-1001)["title"], "First")
         self.assertEqual([x["title"] for x in player_storage.get_queue(-1001)], ["Second"])
-
-    def test_clear_queue_does_not_touch_other_groups(self):
-        player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/a.mp3", "One")
-        player_storage.enqueue(-1002, 20, "audio", "https://media.example.test/b.mp3", "Two")
-        self.assertEqual(player_storage.clear_queue(-1001), 1)
-        self.assertEqual(player_storage.get_queue(-1001), [])
-        self.assertEqual(len(player_storage.get_queue(-1002)), 1)
 
     def test_non_http_media_source_is_rejected(self):
         with self.assertRaises(ValueError):
@@ -81,18 +66,30 @@ class PlayerStorageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             player_storage.enqueue(-1001, 10, "document", "https://media.example.test/a.mp3", "Bad")
 
+    def test_every_storage_operation_rejects_another_group(self):
+        operations = [
+            lambda: player_storage.enqueue(-1002, 10, "audio", "https://media.example.test/a.mp3", "No"),
+            lambda: player_storage.get_queue(-1002),
+            lambda: player_storage.pop_next(-1002),
+            lambda: player_storage.clear_queue(-1002),
+            lambda: player_storage.get_playback_state(-1002),
+            lambda: player_storage.start_next(-1002),
+            lambda: player_storage.pause_playback(-1002),
+            lambda: player_storage.resume_playback(-1002),
+            lambda: player_storage.stop_playback(-1002),
+            lambda: player_storage.skip_current(-1002),
+            lambda: player_storage.advance_after_end(-1002, 1),
+            lambda: player_storage.get_volume(-1002),
+            lambda: player_storage.set_volume(-1002, 50),
+        ]
+        for operation in operations:
+            with self.subTest(operation=operation):
+                with self.assertRaises(ValueError):
+                    operation()
+
     def test_unknown_group_is_rejected(self):
         with self.assertRaises(ValueError):
             player_storage.enqueue(-9999, 10, "audio", "https://media.example.test/a.mp3", "Bad")
-
-    def test_start_next_sets_current_track_per_group(self):
-        player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/a.mp3", "Song A")
-        player_storage.enqueue(-1002, 20, "video", "https://media.example.test/b.mp3", "Video B")
-        self.assertEqual(player_storage.start_next(-1001)["title"], "Song A")
-        state = player_storage.get_playback_state(-1001)
-        self.assertEqual(state["status"], "playing")
-        self.assertEqual(state["title"], "Song A")
-        self.assertEqual(player_storage.get_playback_state(-1002)["status"], "idle")
 
     def test_start_next_will_not_replace_active_track(self):
         player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/a.mp3", "First")
@@ -142,14 +139,6 @@ class PlayerStorageTests(unittest.TestCase):
         self.assertEqual(len(states), 1)
         self.assertEqual(states[0]["chat_id"], -1001)
         self.assertEqual(states[0]["status"], "playing")
-
-    def test_playback_state_loader_excludes_every_other_group(self):
-        player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/a.mp3", "Private")
-        player_storage.enqueue(-1002, 20, "audio", "https://media.example.test/b.mp3", "Other")
-        player_storage.start_next(-1001)
-        player_storage.start_next(-1002)
-        states = player_storage.get_all_playback_states()
-        self.assertEqual([item["chat_id"] for item in states], [-1001])
 
     def test_advance_after_end_promotes_next_item(self):
         player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/a.mp3", "First")
