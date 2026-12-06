@@ -239,5 +239,23 @@ class GuardHandlerTests(unittest.TestCase):
         )
         self.assertEqual(guard_bot.get_moderation_actor_id(message), 55)
 
+    def test_antispam_uses_sender_chat_id_when_compatibility_user_is_present(self):
+        async def run():
+            message = self.make_message(
+                text="same post",
+                sender_chat=SimpleNamespace(id=-100987654),
+                from_user=SimpleNamespace(id=108796882),
+            )
+            with mock.patch.object(guard_bot, "ensure_group"), \
+                 mock.patch.object(guard_bot, "get_setting",
+                                   side_effect=lambda chat_id, key, default=None:
+                                   {"guard_enabled": "1", "antispam_enabled": "1"}.get(key, default)), \
+                 mock.patch.object(guard_bot, "is_sender_admin",
+                                   new=mock.AsyncMock(return_value=False)), \
+                 mock.patch.object(guard_bot, "record_message", return_value=None) as record:
+                await self.handlers["moderate_text"](message)
+                record.assert_called_once_with(-100123, -100987654, "same post")
+        asyncio.run(run())
+
 if __name__ == "__main__":
     unittest.main()
