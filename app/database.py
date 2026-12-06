@@ -49,6 +49,17 @@ def initialize_database():
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
 
+    CREATE TABLE IF NOT EXISTS blocked_words (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        chat_id INTEGER NOT NULL,
+        word TEXT NOT NULL,
+        normalized_word TEXT NOT NULL,
+        added_by INTEGER,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(chat_id, normalized_word),
+        FOREIGN KEY (chat_id) REFERENCES groups(chat_id) ON DELETE CASCADE
+    );
+
     CREATE TABLE IF NOT EXISTS recent_messages (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         chat_id INTEGER NOT NULL,
