@@ -89,6 +89,11 @@ class PlayerController:
         # If a group row disappeared, release any call still tracked in memory.
         for chat_id, previous in list(self._observed.items()):
             if chat_id not in current_chat_ids:
+                if not is_allowed_group(chat_id):
+                    self._observed.pop(chat_id, None)
+                    self._started_at.pop(chat_id, None)
+                    self._observed_volume.pop(chat_id, None)
+                    continue
                 if previous[0] in ("playing", "paused"):
                     try:
                         await self.calls.leave_call(chat_id)
