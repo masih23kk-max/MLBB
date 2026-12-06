@@ -74,6 +74,16 @@ def get_moderation_actor_id(message):
     return None
 
 
+
+def get_bot_permission_status(member):
+    """Summarize the bot's group role and moderation permissions."""
+    status = getattr(member, "status", "unknown")
+    return {
+        "is_admin": status in ("creator", "administrator"),
+        "can_delete_messages": bool(getattr(member, "can_delete_messages", False)),
+        "can_restrict_members": bool(getattr(member, "can_restrict_members", False)),
+    }
+
 def is_banned_group_member(member):
     """Return whether Telegram reports the user as banned from this group."""
     return member.status == "kicked"
@@ -232,6 +242,38 @@ def build_dispatcher(bot):
             key, "روشن" if value == "1" else "خاموش"
         ))
 
+
+    @dispatcher.message_handler(commands=["guard_permissions"])
+    async def guard_permissions(message: types.Message):
+        if not await require_admin(message):
+            return
+        if message.chat.type not in ("group", "supergroup"):
+            await message.reply("این دستور فقط داخل گروه قابل استفاده است.")
+            return
+        try:
+            bot_member = await message.bot.get_chat_member(
+                message.chat.id, message.bot.id
+            )
+        except TelegramAPIError as exc:
+            logger.warning(
+                "Could not inspect bot permissions in chat %s: %s",
+                message.chat.id, exc,
+            )
+            await message.reply(
+                "بررسی مجوزهای ربات از تلگرام ناموفق بود؛ بعداً دوباره امتحان کن."
+            )
+            return
+        permissions = get_bot_permission_status(bot_member)
+        await message.reply(
+            "وضعیت دسترسی MLBB GUARD:\\n"
+            "مدیر گروه: {}\\n"
+            "حذف پیام: {}\\n"
+            "محدودسازی اعضا: {}".format(
+                "دارد" if permissions["is_admin"] else "ندارد",
+                "دارد" if permissions["can_delete_messages"] else "ندارد",
+                "دارد" if permissions["can_restrict_members"] else "ندارد",
+            )
+        )
 
     @dispatcher.message_handler(commands=["guard_stats"])
     async def guard_stats(message: types.Message):
