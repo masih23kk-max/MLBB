@@ -76,6 +76,23 @@ def get_moderation_actor_id(message):
         return message.from_user.id
     return None
 
+def get_media_fingerprint(message):
+    """Return a stable identity for media without a caption."""
+    for attribute in (
+        "photo", "video", "document", "animation", "sticker",
+        "voice", "audio", "video_note",
+    ):
+        media = getattr(message, attribute, None)
+        if media:
+            if isinstance(media, (list, tuple)):
+                media = media[-1] if media else None
+            if media:
+                unique_id = getattr(media, "file_unique_id", None)
+                if unique_id:
+                    return "[media:{}]".format(unique_id)
+    return "[media:{}]".format(getattr(message, "content_type", "unknown"))
+
+
 def get_normalized_command(message):
     """Return a command name without its slash or optional bot username."""
     command = message.get_command() or ""
@@ -712,7 +729,7 @@ def build_dispatcher(bot):
         elif antispam_enabled:
             # Use a stable marker so repeated uncaptained media is detected.
             actor_id = get_moderation_actor_id(message)
-            result = record_message(message.chat.id, actor_id, "[media]")
+            result = record_message(message.chat.id, actor_id, get_media_fingerprint(message))
             if result:
                 await safe_delete(message, "delete_" + result, result)
                 return
