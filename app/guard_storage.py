@@ -14,6 +14,7 @@ DEFAULT_SETTINGS = {
     "warning_limit": "3",
     "wordfilter_enabled": "0",
     "adfilter_enabled": "0",
+    "forwardlock_enabled": "0",
 }
 
 
