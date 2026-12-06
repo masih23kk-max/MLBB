@@ -1,4 +1,5 @@
 """Tests for the isolated asynchronous PLAYER MTProto service."""
+import asyncio
 import tempfile
 import unittest
 from pathlib import Path
@@ -80,6 +81,25 @@ class PlayerServiceTests(unittest.IsolatedAsyncioTestCase):
         controller.run = AsyncMock()
         controller.shutdown = AsyncMock()
         await run_service(client, calls, AsyncMock(), controller)
+        controller.shutdown.assert_awaited_once_with()
+        client.disconnect.assert_awaited_once_with()
+
+    async def test_controller_task_failure_does_not_skip_shutdown(self):
+        client = Mock()
+        client.start = AsyncMock()
+        client.disconnect = AsyncMock()
+        calls = Mock()
+        calls.start = AsyncMock()
+        controller = Mock()
+        async def broken_run():
+            raise RuntimeError("controller crashed")
+        controller.run = broken_run
+        controller.shutdown = AsyncMock()
+
+        async def allow_controller_to_start():
+            await asyncio.sleep(0)
+
+        await run_service(client, calls, allow_controller_to_start, controller)
         controller.shutdown.assert_awaited_once_with()
         client.disconnect.assert_awaited_once_with()
 
