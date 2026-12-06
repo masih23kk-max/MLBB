@@ -49,6 +49,7 @@ class PlayerController:
                         # so an old stream cannot skip the newly-started item.
                         self._started_at[chat_id] = time.monotonic()
                         await play_source(self.calls, chat_id, state["source"])
+                        self._observed_volume.pop(chat_id, None)
                     elif previous_status == "paused":
                         await self.calls.resume(chat_id)
                 elif status == "paused":
@@ -57,6 +58,7 @@ class PlayerController:
                         continue
                     if previous is None:
                         await play_source(self.calls, chat_id, state["source"])
+                        self._observed_volume.pop(chat_id, None)
                         await self.calls.pause(chat_id)
                     elif previous_status == "playing":
                         await self.calls.pause(chat_id)
