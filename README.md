@@ -34,7 +34,7 @@ Both bots use the shared SQLite database configured by `DATABASE_PATH`.
 - `/medialock_on`, `/medialock_off` — enable or disable media lock (admins only).
 - Reply to a member's message with `/warn [reason]` to record a warning (admins only).\n- Reply with `/warns` to view warning history, or `/clearwarns` to clear it (admins only).\n- `/warnlimit 3` sets the group's warning threshold (allowed range: 2–10). Reaching the threshold is reported to admins; automatic muting is intentionally not enabled yet.
 
-The bot must be an administrator with permission to delete messages for deletion features to work. Group admins are exempt from automated deletion.
+Reply to a member with /mute 10m to restrict sending for a duration from 1 minute to 30 days; combined values such as 1h30m are supported. Reply with /unmute to restore standard message permissions. Only group admins can use these commands. The bot must have Telegram's Restrict members permission. Bots and group admins cannot be targeted, and successful actions are recorded in the moderation log.\n\nThe bot must be an administrator with permission to delete messages for deletion features to work. Group admins are exempt from automated deletion.
 
 ## Development
 
