@@ -58,6 +58,7 @@ def build_dispatcher(bot):
             "/clearqueue - پاک‌کردن صف همین گروه (مدیران)\n"
             "/playnext - ثبت مورد بعدی به‌عنوان مورد جاری (مدیران)\n"
             "/now - نمایش مورد جاری\n"
+            "/volume 1-200 - تنظیم صدای پخش (مدیران)\n"
             "/pause و /resume و /stop - کنترل مورد جاری (مدیران)\n\n"
             "برای پخش واقعی، سرویس player_service باید روی سرور فعال باشد. "
             "هر دو برنامه باید از یک DATABASE_PATH استفاده کنند."
@@ -196,6 +197,35 @@ def build_dispatcher(bot):
                     "در حال پخش" if state["status"] == "playing" else "متوقف موقت",
                 )
             )
+
+
+    @dispatcher.message_handler(commands=["volume"])
+    async def set_group_volume(message: types.Message):
+        if not await require_group_admin(message):
+            return
+        raw_volume = (message.get_args() or "").strip()
+        try:
+            volume = int(raw_volume)
+        except (TypeError, ValueError):
+            await message.reply("قالب دستور: /volume 1 تا 200")
+            return
+        if not 1 <= volume <= 200:
+            await message.reply("میزان صدا باید بین 1 تا 200 باشد.")
+            return
+        try:
+            ensure_group(message.chat.id, message.chat.title)
+            player_storage.set_volume(message.chat.id, volume)
+        except sqlite3.Error:
+            logger.exception("Could not save group volume in chat %s", message.chat.id)
+            await message.reply("ذخیره میزان صدا ممکن نشد؛ خطای پایگاه‌داده.")
+            return
+        except ValueError as exc:
+            await message.reply("تنظیم صدا انجام نشد: {}".format(exc))
+            return
+        await message.reply(
+            "صدای پخش این گروه روی {}٪ تنظیم شد. "
+            "سرویس پخش زنده در صورت فعال بودن، تغییر را اعمال می‌کند.".format(volume)
+        )
 
     @dispatcher.message_handler(commands=["pause", "resume", "stop"])
     async def playback_state_command(message: types.Message):
