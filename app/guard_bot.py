@@ -226,7 +226,7 @@ def build_dispatcher(bot):
                 ensure_group(chat.id, chat.title)
 
         except sqlite3.Error:
-            logger.exception("Could not initialize group after bot membership update in chat %s", message.chat.id)
+            logger.exception("Could not initialize group after bot membership update in chat %s", update.chat.id)
     @dispatcher.message_handler(commands=["guard_status"])
     async def guard_status(message: types.Message):
         if not await require_admin(message):
