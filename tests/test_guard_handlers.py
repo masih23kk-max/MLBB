@@ -186,5 +186,19 @@ class GuardHandlerTests(unittest.TestCase):
         asyncio.run(run())
 
 
+    def test_normalized_command_removes_slash_and_bot_username(self):
+        message = SimpleNamespace(
+            get_command=lambda: "/antilink_on@MLBBGuardBot"
+        )
+        self.assertEqual(
+            guard_bot.get_normalized_command(message), "antilink_on"
+        )
+
+    def test_normalized_command_handles_plain_slash_command(self):
+        message = SimpleNamespace(get_command=lambda: "/clearwarns")
+        self.assertEqual(
+            guard_bot.get_normalized_command(message), "clearwarns"
+        )
+
 if __name__ == "__main__":
     unittest.main()
