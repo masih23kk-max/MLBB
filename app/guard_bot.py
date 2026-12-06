@@ -73,6 +73,11 @@ def get_moderation_actor_id(message):
     return None
 
 
+def is_banned_group_member(member):
+    """Return whether Telegram reports the user as banned from this group."""
+    return member.status == "kicked"
+
+
 def is_active_group_member(member):
     """Return whether a Telegram chat-member record represents a present member."""
     if member.status == "member":
@@ -410,6 +415,9 @@ def build_dispatcher(bot):
             if target_member.status in ("creator", "administrator"):
                 await message.reply("این کاربر مدیر گروه است و محدودیت سکوت ندارد.")
                 return
+            if not is_active_group_member(target_member):
+                await message.reply("این کاربر عضو فعال گروه نیست؛ رفع سکوت انجام نشد.")
+                return
             chat = await message.bot.get_chat(message.chat.id)
             restored_permissions = build_unmute_permissions(chat.permissions)
             if restored_permissions is None:
@@ -474,6 +482,9 @@ def build_dispatcher(bot):
             target_member = await message.bot.get_chat_member(message.chat.id, target.id)
             if target_member.status in ("creator", "administrator"):
                 await message.reply("این کاربر مدیر گروه است و مسدود نیست.")
+                return
+            if not is_banned_group_member(target_member):
+                await message.reply("این کاربر در حال حاضر مسدود نیست؛ عملیات رفع مسدودی انجام نشد.")
                 return
             await message.bot.unban_chat_member(
                 message.chat.id, target.id, only_if_banned=True
