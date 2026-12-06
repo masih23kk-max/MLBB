@@ -54,6 +54,8 @@ def pop_next(chat_id):
     if isinstance(chat_id, bool) or not isinstance(chat_id, int):
         raise ValueError("chat_id must be an integer")
     with get_connection() as connection:
+        # Serialize consumers so two workers cannot return the same queue item.
+        connection.execute("BEGIN IMMEDIATE")
         row = connection.execute(
             """SELECT id, chat_id, requested_by, media_type, source, title, created_at
                FROM playback_queue WHERE chat_id = ? ORDER BY id LIMIT 1""",
