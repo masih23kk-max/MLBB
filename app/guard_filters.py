@@ -1,7 +1,7 @@
 """Text normalization and conservative advertisement detection for MLBB GUARD."""
 import re
 
-LINK_RE = re.compile(r"(https?://|www\\.|t\\.me/|telegram\\.me/)", re.IGNORECASE)
+LINK_RE = re.compile(r"(https?://|www\.|t\.me/|telegram\.me/)", re.IGNORECASE)
 PROMOTION_TERMS = (
     "تبلیغ", "فروش", "خرید", "تخفیف", "سفارش", "قیمت ویژه",
     "عضو شو", "جوین شو", "کانال ما", "کد تخفیف",
@@ -15,7 +15,7 @@ def normalize_text(value):
     text = text.replace("ي", "ی").replace("ى", "ی").replace("ك", "ک")
     text = text.replace("\u200c", " ").replace("\u200f", "").replace("\u200e", "")
     text = re.sub(r"[^0-9a-zآ-ی]+", " ", text)
-    return re.sub(r"\\s+", " ", text).strip()
+    return re.sub(r"\s+", " ", text).strip()
 
 
 def contains_blocked_word(message, blocked_words):
