@@ -1,6 +1,7 @@
 """Tests for the MLBB PLAYER queue storage."""
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from app import database, player_storage
@@ -12,6 +13,8 @@ class PlayerStorageTests(unittest.TestCase):
         self.original_path = database.DATABASE_PATH
         database.DATABASE_PATH = Path(self.temp_dir.name) / "player.sqlite3"
         database.initialize_database()
+        self.group_id_patcher = patch.object(player_storage, "ALLOWED_GROUP_ID", -1001)
+        self.group_id_patcher.start()
         with database.get_connection() as connection:
             connection.execute(
                 "INSERT INTO groups (chat_id, title) VALUES (?, ?)",
@@ -23,6 +26,7 @@ class PlayerStorageTests(unittest.TestCase):
             )
 
     def tearDown(self):
+        self.group_id_patcher.stop()
         database.DATABASE_PATH = self.original_path
         self.temp_dir.cleanup()
 
@@ -138,6 +142,14 @@ class PlayerStorageTests(unittest.TestCase):
         self.assertEqual(len(states), 1)
         self.assertEqual(states[0]["chat_id"], -1001)
         self.assertEqual(states[0]["status"], "playing")
+
+    def test_playback_state_loader_excludes_every_other_group(self):
+        player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/a.mp3", "Private")
+        player_storage.enqueue(-1002, 20, "audio", "https://media.example.test/b.mp3", "Other")
+        player_storage.start_next(-1001)
+        player_storage.start_next(-1002)
+        states = player_storage.get_all_playback_states()
+        self.assertEqual([item["chat_id"] for item in states], [-1001])
 
     def test_advance_after_end_promotes_next_item(self):
         player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/a.mp3", "First")
