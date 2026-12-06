@@ -1,0 +1,114 @@
+"""Focused safety tests for MLBB GUARD moderation commands."""
+import asyncio
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+from aiogram import Bot
+
+from app import guard_bot
+
+
+class GuardModerationCommandTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        dispatcher = guard_bot.build_dispatcher(
+            Bot(token="123456:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi")
+        )
+        cls.handlers = {
+            handler.callback.__name__: handler.callback
+            for handler in dispatcher.message_handlers.handlers
+        }
+
+    def make_message(self, command, target, args=""):
+        bot = SimpleNamespace(
+            id=999,
+            get_chat_member=mock.AsyncMock(),
+            restrict_chat_member=mock.AsyncMock(),
+            ban_chat_member=mock.AsyncMock(),
+            unban_chat_member=mock.AsyncMock(),
+        )
+        message = SimpleNamespace(
+            chat=SimpleNamespace(id=-100123, title="Test", type="supergroup"),
+            from_user=SimpleNamespace(id=55),
+            bot=bot,
+            reply_to_message=SimpleNamespace(from_user=target),
+            reply=mock.AsyncMock(),
+            get_args=lambda: args,
+            get_command=lambda: "/" + command,
+        )
+        return message
+
+    def run_with_admin(self, handler_name, message):
+        async def run():
+            with mock.patch.object(
+                guard_bot, "require_admin", new=mock.AsyncMock(return_value=True)
+            ), mock.patch.object(guard_bot, "safe_log_action"):
+                await self.handlers[handler_name](message)
+        asyncio.run(run())
+
+    def test_mute_refuses_group_administrator(self):
+        target = SimpleNamespace(id=77, is_bot=False, full_name="Admin")
+        message = self.make_message("mute", target, "10m")
+        message.bot.get_chat_member.return_value = SimpleNamespace(status="administrator")
+
+        self.run_with_admin("mute_user", message)
+
+        message.bot.restrict_chat_member.assert_not_awaited()
+        message.reply.assert_awaited_once()
+
+    def test_mute_refuses_departed_member(self):
+        target = SimpleNamespace(id=77, is_bot=False, full_name="Former member")
+        message = self.make_message("mute", target, "10m")
+        message.bot.get_chat_member.return_value = SimpleNamespace(
+            status="left", is_member=False
+        )
+
+        self.run_with_admin("mute_user", message)
+
+        message.bot.restrict_chat_member.assert_not_awaited()
+        message.reply.assert_awaited_once()
+
+    def test_ban_refuses_existing_group_administrator(self):
+        target = SimpleNamespace(id=77, is_bot=False, full_name="Admin")
+        message = self.make_message("ban", target)
+        message.bot.get_chat_member.return_value = SimpleNamespace(status="creator")
+
+        self.run_with_admin("ban_user", message)
+
+        message.bot.ban_chat_member.assert_not_awaited()
+        message.reply.assert_awaited_once()
+
+    def test_ban_refuses_user_already_banned(self):
+        target = SimpleNamespace(id=77, is_bot=False, full_name="Banned")
+        message = self.make_message("ban", target)
+        message.bot.get_chat_member.return_value = SimpleNamespace(status="kicked")
+
+        self.run_with_admin("ban_user", message)
+
+        message.bot.ban_chat_member.assert_not_awaited()
+        message.reply.assert_awaited_once()
+
+    def test_unban_refuses_user_who_is_not_banned(self):
+        target = SimpleNamespace(id=77, is_bot=False, full_name="Member")
+        message = self.make_message("unban", target)
+        message.bot.get_chat_member.return_value = SimpleNamespace(status="member")
+
+        self.run_with_admin("unban_user", message)
+
+        message.bot.unban_chat_member.assert_not_awaited()
+        message.reply.assert_awaited_once()
+
+    def test_unban_refuses_group_administrator(self):
+        target = SimpleNamespace(id=77, is_bot=False, full_name="Admin")
+        message = self.make_message("unban", target)
+        message.bot.get_chat_member.return_value = SimpleNamespace(status="administrator")
+
+        self.run_with_admin("unban_user", message)
+
+        message.bot.unban_chat_member.assert_not_awaited()
+        message.reply.assert_awaited_once()
+
+
+if __name__ == "__main__":
+    unittest.main()
