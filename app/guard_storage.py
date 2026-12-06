@@ -109,6 +109,9 @@ def record_message(chat_id, user_id, content, now=None):
         normalized = "[media]"
     fingerprint = hashlib.sha256(normalized.encode("utf-8")).hexdigest()
     with get_connection() as connection:
+        # Acquire SQLite's write reservation before reading the recent-message
+        # window, so concurrent updates cannot evaluate the same stale count.
+        connection.execute("BEGIN IMMEDIATE")
         connection.execute(
             "DELETE FROM recent_messages WHERE created_at < ?", (now - 60,)
         )
