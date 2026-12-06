@@ -417,5 +417,34 @@ class GuardModerationCommandTests(unittest.TestCase):
         message.reply.assert_awaited_once()
         self.assertIn("خواندن وضعیت محافظت", message.reply.await_args.args[0])
 
+
+    def test_guard_stats_reports_database_failure(self):
+        message = self.make_command_message("guard_stats")
+        async def run():
+            with mock.patch.object(
+                guard_bot, "require_admin", new=mock.AsyncMock(return_value=True)
+            ), mock.patch.object(guard_bot, "ensure_group"), mock.patch.object(
+                guard_bot, "get_group_stats",
+                side_effect=sqlite3.OperationalError("disk error")
+            ):
+                await self.handlers["guard_stats"](message)
+        asyncio.run(run())
+        message.reply.assert_awaited_once()
+        self.assertIn("خواندن آمار گروه", message.reply.await_args.args[0])
+
+    def test_modlog_reports_database_read_failure(self):
+        message = self.make_command_message("modlog", "10")
+        async def run():
+            with mock.patch.object(
+                guard_bot, "require_admin", new=mock.AsyncMock(return_value=True)
+            ), mock.patch.object(guard_bot, "ensure_group"), mock.patch.object(
+                guard_bot, "get_moderation_log",
+                side_effect=sqlite3.OperationalError("disk error")
+            ):
+                await self.handlers["show_moderation_log"](message)
+        asyncio.run(run())
+        message.reply.assert_awaited_once()
+        self.assertIn("خواندن گزارش مدیریتی", message.reply.await_args.args[0])
+
 if __name__ == "__main__":
     unittest.main()
