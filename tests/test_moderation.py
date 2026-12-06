@@ -59,6 +59,24 @@ class BuildUnmutePermissionsTests(unittest.TestCase):
 
         self.assertIsNone(build_unmute_permissions(PartialDefaults()))
 
+    def test_partial_modern_media_permissions_fail_closed(self):
+        class PartialModernDefaults(self.Defaults):
+            can_send_media_messages = None
+            can_send_audios = True
+            can_send_documents = False
+            can_send_photos = True
+            can_send_videos = False
+            can_send_video_notes = True
+            can_send_voice_notes = None
+
+        self.assertIsNone(build_unmute_permissions(PartialModernDefaults()))
+
+    def test_partial_base_permissions_fail_closed(self):
+        class PartialBaseDefaults(self.Defaults):
+            can_send_polls = None
+
+        self.assertIsNone(build_unmute_permissions(PartialBaseDefaults()))
+
     def test_prefers_modern_granular_media_permissions(self):
         class ModernDefaults(self.Defaults):
             can_send_media_messages = None
