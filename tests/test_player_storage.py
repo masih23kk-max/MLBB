@@ -103,6 +103,37 @@ class PlayerStorageTests(unittest.TestCase):
         self.assertIsNone(player_storage.skip_current(-1001))
         self.assertEqual(player_storage.get_playback_state(-1001)["status"], "idle")
 
+    def test_get_all_playback_states_returns_group_states(self):
+        player_storage.enqueue(-1001, 10, "audio", "file-a", "Song A")
+        player_storage.start_next(-1001)
+        states = player_storage.get_all_playback_states()
+        self.assertEqual(len(states), 1)
+        self.assertEqual(states[0]["chat_id"], -1001)
+        self.assertEqual(states[0]["status"], "playing")
+
+    def test_advance_after_end_promotes_next_item(self):
+        player_storage.enqueue(-1001, 10, "audio", "file-a", "First")
+        player_storage.enqueue(-1001, 10, "audio", "file-b", "Second")
+        first = player_storage.start_next(-1001)
+        next_item = player_storage.advance_after_end(-1001, first["id"])
+        self.assertEqual(next_item["title"], "Second")
+        self.assertEqual(player_storage.get_playback_state(-1001)["title"], "Second")
+
+    def test_advance_after_end_ignores_stale_stream_event(self):
+        player_storage.enqueue(-1001, 10, "audio", "file-a", "First")
+        player_storage.enqueue(-1001, 10, "audio", "file-b", "Second")
+        first = player_storage.start_next(-1001)
+        player_storage.skip_current(-1001)
+        self.assertFalse(player_storage.advance_after_end(-1001, first["id"]))
+        self.assertEqual(player_storage.get_playback_state(-1001)["title"], "Second")
+
+    def test_advance_after_end_sets_idle_when_queue_is_empty(self):
+        first = player_storage.enqueue(-1001, 10, "audio", "file-a", "Only")
+        current = player_storage.start_next(-1001)
+        self.assertEqual(current["id"], first)
+        self.assertIsNone(player_storage.advance_after_end(-1001, current["id"]))
+        self.assertEqual(player_storage.get_playback_state(-1001)["status"], "idle")
+
 
 if __name__ == "__main__":
     unittest.main()
