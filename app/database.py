@@ -1,15 +1,22 @@
 """Shared SQLite schema and connection helpers for MLBB."""
 import sqlite3
+from contextlib import contextmanager
 
 from app.config import DATABASE_PATH
 
 
+@contextmanager
 def get_connection():
+    """Yield a configured SQLite connection and always close it afterwards."""
     DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(str(DATABASE_PATH), timeout=15)
-    connection.row_factory = sqlite3.Row
-    connection.execute("PRAGMA foreign_keys = ON")
-    return connection
+    try:
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys = ON")
+        with connection:
+            yield connection
+    finally:
+        connection.close()
 
 
 def initialize_database():
@@ -70,6 +77,13 @@ def initialize_database():
 
     CREATE INDEX IF NOT EXISTS idx_recent_messages_lookup
         ON recent_messages(chat_id, user_id, created_at);
+
+    CREATE INDEX IF NOT EXISTS idx_warnings_group_user
+        ON user_warnings(chat_id, user_id, id);
+    CREATE INDEX IF NOT EXISTS idx_moderation_logs_group
+        ON moderation_logs(chat_id, id);
+    CREATE INDEX IF NOT EXISTS idx_blocked_words_group
+        ON blocked_words(chat_id, normalized_word);
 
     CREATE TABLE IF NOT EXISTS playback_sessions (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
