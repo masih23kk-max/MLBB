@@ -58,9 +58,9 @@ def build_dispatcher(bot):
             "/clearqueue - پاک‌کردن صف همین گروه (مدیران)\n"
             "/playnext - ثبت مورد بعدی به‌عنوان مورد جاری (مدیران)\n"
             "/now - نمایش مورد جاری\n"
-            "/pause و /resume و /stop - تغییر وضعیت مورد جاری (مدیران)\n\n"
-            "برای اجرای واقعی صدا و تصویر، سرویس جداگانه player_service باید فعال باشد؛ "
-            "در غیر این صورت فرمان‌ها فقط وضعیت صف را ذخیره می‌کنند."
+            "/pause و /resume و /stop - کنترل مورد جاری (مدیران)\n\n"
+            "برای پخش واقعی، سرویس player_service باید روی سرور فعال باشد. "
+            "هر دو برنامه باید از یک DATABASE_PATH استفاده کنند."
         )
 
     @dispatcher.message_handler(commands=["add"])
@@ -193,7 +193,7 @@ def build_dispatcher(bot):
             await message.reply(
                 "مورد جاری: {}\nنوع: {}\nوضعیت: {}".format(
                     state["title"], state["media_type"],
-                    "در حال پخش (وضعیت ثبت‌شده)" if state["status"] == "playing" else "متوقف موقت (وضعیت ثبت‌شده)",
+                    "در حال پخش" if state["status"] == "playing" else "متوقف موقت",
                 )
             )
 
