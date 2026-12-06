@@ -1,7 +1,7 @@
 """Pure helpers for MLBB GUARD moderation commands."""
 import re
 
-_DURATION_TOKEN = re.compile(r"(\\d+)([mhd])", re.IGNORECASE)
+_DURATION_TOKEN = re.compile(r"(\d+)([mhd])", re.IGNORECASE)
 _DURATION_UNITS = {"m": 60, "h": 3600, "d": 86400}
 MIN_MUTE_SECONDS = 60
 MAX_MUTE_SECONDS = 30 * 86400
