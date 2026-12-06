@@ -104,6 +104,18 @@ class GuardModerationCommandTests(unittest.TestCase):
         message.bot.ban_chat_member.assert_not_awaited()
         message.reply.assert_awaited_once()
 
+    def test_ban_refuses_departed_member(self):
+        target = SimpleNamespace(id=77, is_bot=False, full_name="Former member")
+        message = self.make_message("ban", target)
+        message.bot.get_chat_member.return_value = SimpleNamespace(
+            status="left", is_member=False
+        )
+
+        self.run_with_admin("ban_user", message)
+
+        message.bot.ban_chat_member.assert_not_awaited()
+        message.reply.assert_awaited_once()
+
     def test_unmute_fails_closed_when_group_default_permissions_are_missing(self):
         target = SimpleNamespace(id=77, is_bot=False, full_name="Member")
         message = self.make_message("unmute", target)
