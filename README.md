@@ -9,8 +9,10 @@ MLBB is a Telegram bot project with two independent bots sharing a common core:
 
 - Shared SQLite schema and per-group persistent settings.
 - GUARD group registration, welcome messages, admin-only status/toggle commands, reply-based warnings, and optional link deletion.
-- Link deletion is disabled by default. Enable it with `/antilink_on` after making the bot an administrator with delete-message permission.
-- The moderation implementation is an early MVP, not a complete anti-spam/security product. Test it in a private group before using it in a live community.
+- Optional anti-spam checks for repeated messages and rapid message bursts. The initial threshold is six messages in ten seconds; identical messages within thirty seconds are treated as duplicates. Admins are exempt.
+- Optional media lock for photos, videos, documents, animations, stickers, voice/audio messages, and video notes. Admins are exempt.
+- Anti-link, anti-spam, and media lock are disabled by default and can be configured independently in each group.
+- Moderation is an early MVP, not a complete anti-spam/security product. Test it in a private group before using it in a live community.
 - PLAYER currently has only its independent startup scaffold. Telegram Bot API polling alone does not provide live voice/video-chat streaming; that feature needs a separately designed and end-to-end tested implementation.
 
 ## Requirements and setup
@@ -28,9 +30,11 @@ Both bots use the shared SQLite database configured by `DATABASE_PATH`.
 - `/guard_status` — show group settings (admins only).
 - `/guard_on`, `/guard_off` — enable or disable moderation (admins only).
 - `/antilink_on`, `/antilink_off` — enable or disable link deletion (admins only).
+- `/antispam_on`, `/antispam_off` — enable or disable anti-spam (admins only).
+- `/medialock_on`, `/medialock_off` — enable or disable media lock (admins only).
 - Reply to a member's message with `/warn [reason]` to record a warning (admins only).
 
-The bot must be an administrator with permission to delete messages for link removal to work. Group admins are exempt from link deletion.
+The bot must be an administrator with permission to delete messages for deletion features to work. Group admins are exempt from automated deletion.
 
 ## Development
 
