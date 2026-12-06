@@ -79,15 +79,18 @@ def build_dispatcher(bot):
     @dispatcher.message_handler(commands=["start", "help"])
     async def start_help(message: types.Message):
         await message.answer(
-            "سلام! من MLBB GUARD هستم.\n\n"
-            "دستورهای مدیران در گروه:\n"
-            "/guard_status - وضعیت محافظت\n"
-            "/guard_on و /guard_off - روشن/خاموش کردن محافظت\n"
-            "/antilink_on و /antilink_off - کنترل لینک‌ها\n"
-            "/antispam_on و /antispam_off - کنترل ضداسپم\n"
-            "/medialock_on و /medialock_off - محدودیت رسانه‌ها\n"
-            "/warn - اخطار به کاربر (در پاسخ به پیام او)\n\n"
-            "برای حذف پیام، ربات باید مدیر و دارای مجوز حذف پیام باشد."
+            "سلام! من MLBB GUARD هستم.\\n\\n"
+            "دستورهای مدیران در گروه:\\n"
+            "/guard_status - وضعیت محافظت\\n"
+            "/guard_on و /guard_off - روشن/خاموش کردن محافظت\\n"
+            "/antilink_on و /antilink_off - کنترل لینک‌ها\\n"
+            "/antispam_on و /antispam_off - کنترل ضداسپم\\n"
+            "/medialock_on و /medialock_off - محدودیت رسانه‌ها\\n"
+            "/warn [reason] - ثبت اخطار با ریپلای\\n"
+            "/warns و /clearwarns - مشاهده/پاک‌کردن سوابق اخطار\\n"
+            "/warnlimit 3 - تعیین سقف اخطار\\n"
+            "/mute 10m و /unmute - سکوت و رفع سکوت با ریپلای\\n\\n"
+            "برای حذف پیام، ربات باید مدیر و دارای مجوز حذف پیام باشد؛ برای سکوت نیز به مجوز Restrict members نیاز دارد."
         )
 
     @dispatcher.message_handler(content_types=types.ContentTypes.NEW_CHAT_MEMBERS)
