@@ -525,11 +525,11 @@ def build_dispatcher(bot):
             if target_member.status in ("creator", "administrator"):
                 await message.reply("امکان مسدودسازی مدیران گروه وجود ندارد.")
                 return
-            if not is_active_group_member(target_member):
-                await message.reply("این کاربر در حال حاضر عضو فعال گروه نیست؛ مسدودسازی انجام نشد.")
-                return
             if target_member.status == "kicked":
                 await message.reply("این کاربر از قبل مسدود است.")
+                return
+            if not is_active_group_member(target_member):
+                await message.reply("این کاربر در حال حاضر عضو فعال گروه نیست؛ مسدودسازی انجام نشد.")
                 return
             await message.bot.ban_chat_member(
                 message.chat.id, target.id, revoke_messages=False
