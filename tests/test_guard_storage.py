@@ -103,5 +103,22 @@ class GuardStorageTests(unittest.TestCase):
         self.assertIsNone(guard_storage.record_message(100, 55, "hello", now=1040))
 
 
+    def test_antispam_history_is_isolated_by_user(self):
+        guard_storage.ensure_group(100, "Group A")
+        self.assertIsNone(guard_storage.record_message(100, 55, "same", now=3000))
+        self.assertIsNone(guard_storage.record_message(100, 56, "same", now=3001))
+
+    def test_antispam_cleanup_removes_records_older_than_sixty_seconds(self):
+        guard_storage.ensure_group(100, "Group A")
+        guard_storage.record_message(100, 55, "old", now=4000)
+        guard_storage.record_message(100, 56, "recent", now=4050)
+        guard_storage.record_message(100, 57, "trigger cleanup", now=4061)
+        with database.get_connection() as connection:
+            rows = connection.execute(
+                "SELECT user_id FROM recent_messages ORDER BY user_id"
+            ).fetchall()
+        self.assertEqual([row["user_id"] for row in rows], [56, 57])
+
+
 if __name__ == "__main__":
     unittest.main()
