@@ -1,0 +1,91 @@
+"""Tests for synchronizing PLAYER database state with Telegram calls."""
+import unittest
+from unittest.mock import AsyncMock, Mock
+
+from app.player_controller import PlayerController
+
+
+def state(status="playing", item_id=1, source="https://example.test/a.mp3"):
+    return {
+        "chat_id": -1001,
+        "status": status,
+        "item_id": item_id,
+        "source": source,
+        "title": "Test media",
+        "media_type": "audio",
+    }
+
+
+class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.calls = Mock()
+        self.calls.play = AsyncMock()
+        self.calls.pause = AsyncMock()
+        self.calls.resume = AsyncMock()
+        self.calls.leave_call = AsyncMock()
+        self.states = []
+        self.controller = PlayerController(
+            self.calls, state_loader=lambda: list(self.states),
+            advance_func=Mock(return_value=None), interval=0.25,
+        )
+
+    async def test_initial_playing_state_starts_stream(self):
+        self.states = [state()]
+        await self.controller.reconcile_once()
+        self.calls.play.assert_awaited_once_with(
+            -1001, "https://example.test/a.mp3"
+        )
+
+    async def test_pause_and_resume_are_applied_to_active_call(self):
+        self.states = [state()]
+        await self.controller.reconcile_once()
+        self.states = [state(status="paused")]
+        await self.controller.reconcile_once()
+        self.calls.pause.assert_awaited_once_with(-1001)
+        self.states = [state(status="playing")]
+        await self.controller.reconcile_once()
+        self.calls.resume.assert_awaited_once_with(-1001)
+
+    async def test_changed_item_replaces_current_stream(self):
+        self.states = [state()]
+        await self.controller.reconcile_once()
+        self.states = [state(item_id=2, source="https://example.test/b.mp3")]
+        await self.controller.reconcile_once()
+        self.assertEqual(self.calls.play.await_count, 2)
+        self.calls.play.assert_awaited_with(-1001, "https://example.test/b.mp3")
+
+    async def test_idle_state_leaves_group_call(self):
+        self.states = [state()]
+        await self.controller.reconcile_once()
+        self.states = [state(status="idle", item_id=None, source=None)]
+        await self.controller.reconcile_once()
+        self.calls.leave_call.assert_awaited_once_with(-1001)
+
+    async def test_stream_end_advances_expected_current_item(self):
+        self.states = [state()]
+        await self.controller.reconcile_once()
+        next_state = state(item_id=2, source="https://example.test/next.mp3")
+        def advance(chat_id, expected_item_id):
+            self.assertEqual(chat_id, -1001)
+            self.assertEqual(expected_item_id, 1)
+            self.states = [next_state]
+            return {"id": 2}
+        self.controller.advance_func = advance
+        result = await self.controller.handle_stream_end(-1001)
+        self.assertEqual(result, {"id": 2})
+        self.assertEqual(self.calls.play.await_count, 2)
+        self.calls.play.assert_awaited_with(-1001, "https://example.test/next.mp3")
+
+    async def test_stale_stream_end_does_not_advance_new_item(self):
+        self.states = [state()]
+        await self.controller.reconcile_once()
+        self.states = [state(item_id=2, source="https://example.test/new.mp3")]
+        self.controller.advance_func = Mock(return_value=False)
+        result = await self.controller.handle_stream_end(-1001)
+        self.assertFalse(result)
+        self.controller.advance_func.assert_called_once_with(-1001, 1)
+        self.calls.play.assert_awaited_with(-1001, "https://example.test/new.mp3")
+
+
+if __name__ == "__main__":
+    unittest.main()
