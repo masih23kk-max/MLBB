@@ -21,7 +21,7 @@ class GuardModerationCommandTests(unittest.TestCase):
             for handler in dispatcher.message_handlers.handlers
         }
 
-    def make_message(self, command, target, args=""):
+    def make_message(self, command, target, args="", reply_sender_chat=None):
         bot = SimpleNamespace(
             id=999,
             get_chat_member=mock.AsyncMock(),
@@ -34,7 +34,7 @@ class GuardModerationCommandTests(unittest.TestCase):
             chat=SimpleNamespace(id=-100123, title="Test", type="supergroup"),
             from_user=SimpleNamespace(id=55),
             bot=bot,
-            reply_to_message=SimpleNamespace(from_user=target),
+            reply_to_message=SimpleNamespace(from_user=target, sender_chat=reply_sender_chat),
             reply=mock.AsyncMock(),
             get_args=lambda: args,
             get_command=lambda: "/" + command,
@@ -285,6 +285,42 @@ class GuardModerationCommandTests(unittest.TestCase):
                         clear_warnings.assert_not_called()
                 asyncio.run(run())
                 message.bot.get_chat_member.assert_not_awaited()
+                message.reply.assert_awaited_once()
+
+
+    def test_member_moderation_refuses_sender_chat_even_with_compatibility_user(self):
+        target = SimpleNamespace(id=108796882, is_bot=True, full_name="Compatibility user")
+        sender_chat = SimpleNamespace(id=-100777)
+        cases = (
+            ("warn", "warn_user", "10m"),
+            ("warns", "warning_management", ""),
+            ("clearwarns", "warning_management", ""),
+            ("mute", "mute_user", "10m"),
+            ("unmute", "unmute_user", ""),
+            ("ban", "ban_user", ""),
+            ("unban", "unban_user", ""),
+        )
+        for command, handler_name, args in cases:
+            with self.subTest(command=command):
+                message = self.make_message(
+                    command, target, args, reply_sender_chat=sender_chat
+                )
+                async def run():
+                    with mock.patch.object(
+                        guard_bot, "require_admin",
+                        new=mock.AsyncMock(return_value=True)
+                    ), mock.patch.object(guard_bot, "add_warning") as add_warning, \
+                       mock.patch.object(guard_bot, "count_warnings") as count_warnings, \
+                       mock.patch.object(guard_bot, "clear_warnings") as clear_warnings:
+                        await self.handlers[handler_name](message)
+                        add_warning.assert_not_called()
+                        count_warnings.assert_not_called()
+                        clear_warnings.assert_not_called()
+                asyncio.run(run())
+                message.bot.get_chat_member.assert_not_awaited()
+                message.bot.restrict_chat_member.assert_not_awaited()
+                message.bot.ban_chat_member.assert_not_awaited()
+                message.bot.unban_chat_member.assert_not_awaited()
                 message.reply.assert_awaited_once()
 
 if __name__ == "__main__":
