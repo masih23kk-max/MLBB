@@ -117,6 +117,11 @@ def initialize_database():
         expires_at TEXT,
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
+
+    CREATE INDEX IF NOT EXISTS idx_playback_sessions_chat_updated
+        ON playback_sessions(chat_id, updated_at);
+    CREATE INDEX IF NOT EXISTS idx_subscriptions_owner_status_expiry
+        ON subscriptions(owner_id, status, expires_at);
     """
     with get_connection() as connection:
         _execute_schema(connection, schema)
