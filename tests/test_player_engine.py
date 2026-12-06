@@ -1,6 +1,6 @@
 """Tests for the optional PLAYER streaming adapter."""
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from app.player_engine import (
     PlayerEngineUnavailable,
@@ -10,7 +10,7 @@ from app.player_engine import (
 )
 
 
-class PlayerEngineTests(unittest.TestCase):
+class PlayerEngineTests(unittest.IsolatedAsyncioTestCase):
     def test_create_engine_reports_missing_optional_dependency(self):
         with patch.dict("sys.modules", {"pytgcalls": None}):
             with self.assertRaises(PlayerEngineUnavailable):
@@ -24,19 +24,26 @@ class PlayerEngineTests(unittest.TestCase):
             self.assertEqual(create_engine(client), "engine")
         fake_module.PyTgCalls.assert_called_once_with(client)
 
-    def test_start_engine_delegates_to_library(self):
+    async def test_start_engine_awaits_library(self):
         engine = Mock()
-        start_engine(engine)
-        engine.start.assert_called_once_with()
+        engine.start = AsyncMock(return_value=True)
+        self.assertTrue(await start_engine(engine))
+        engine.start.assert_awaited_once_with()
 
-    def test_play_source_delegates_after_validation(self):
+    async def test_play_source_awaits_library_after_validation(self):
         engine = Mock()
-        play_source(engine, -100123, "  https://example.test/audio.mp3  ")
-        engine.play.assert_called_once_with(-100123, "https://example.test/audio.mp3")
+        engine.play = AsyncMock(return_value="playing")
+        result = await play_source(
+            engine, -100123, "  https://example.test/audio.mp3  "
+        )
+        self.assertEqual(result, "playing")
+        engine.play.assert_awaited_once_with(
+            -100123, "https://example.test/audio.mp3"
+        )
 
-    def test_play_source_rejects_invalid_input(self):
+    async def test_play_source_rejects_invalid_input(self):
         with self.assertRaises(ValueError):
-            play_source(Mock(), "not-an-id", "source")
+            await play_source(Mock(), "not-an-id", "source")
 
 
 if __name__ == "__main__":
