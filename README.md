@@ -14,6 +14,8 @@ MLBB is a Telegram bot project with two independent bots sharing a common core:
 - Per-group blocked-word and phrase filtering with admin commands to add, remove, and list terms.
 - Conservative ad filtering: removes messages only when a URL appears together with a known promotional phrase; it is separate from the general anti-link switch.
 - Optional forwarded-message lock for text and supported media, independently configurable per group.
+- Text and media sent on behalf of another channel are included in moderation; anonymous messages sent on behalf of the group itself are treated as group-admin messages.
+- Admin-role verification errors currently skip automatic moderation for that message to avoid deleting an administrator's content during a Telegram API outage. This is a deliberate fail-open tradeoff: a temporary API failure can also let a non-admin message pass filters.
 - Warning history, per-group warning threshold (default 3), and manual warning cleanup.
 - Manual mute and unmute commands with validated durations from one minute to 30 days.
 - PLAYER currently has only its independent startup scaffold. Telegram Bot API polling alone does not provide live voice/video-chat streaming; that feature needs a separately designed and end-to-end tested implementation.
