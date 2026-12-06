@@ -446,5 +446,60 @@ class GuardModerationCommandTests(unittest.TestCase):
         message.reply.assert_awaited_once()
         self.assertIn("خواندن گزارش مدیریتی", message.reply.await_args.args[0])
 
+
+    def make_automatic_message(self, content_type="text"):
+        return SimpleNamespace(
+            chat=SimpleNamespace(id=-100123, title="Test", type="supergroup"),
+            from_user=SimpleNamespace(id=77, is_bot=False, full_name="Member"),
+            sender_chat=None,
+            text="ordinary message",
+            caption="",
+            entities=[],
+            caption_entities=[],
+            new_chat_members=[],
+            reply=mock.AsyncMock(),
+            bot=SimpleNamespace(delete_message=mock.AsyncMock()),
+            content_type=content_type,
+        )
+
+    def test_text_moderation_fails_open_and_logs_when_database_is_unavailable(self):
+        message = self.make_automatic_message()
+        async def run():
+            with mock.patch.object(
+                guard_bot, "ensure_group",
+                side_effect=sqlite3.OperationalError("disk error")
+            ), mock.patch.object(guard_bot, "safe_delete", new=mock.AsyncMock()) as delete:
+                await self.handlers["moderate_text"](message)
+                delete.assert_not_awaited()
+        with self.assertLogs(guard_bot.logger, level="ERROR"):
+            asyncio.run(run())
+
+    def test_media_moderation_fails_open_and_logs_when_database_is_unavailable(self):
+        message = self.make_automatic_message("photo")
+        async def run():
+            with mock.patch.object(
+                guard_bot, "ensure_group",
+                side_effect=sqlite3.OperationalError("disk error")
+            ), mock.patch.object(guard_bot, "safe_delete", new=mock.AsyncMock()) as delete:
+                await self.handlers["moderate_media"](message)
+                delete.assert_not_awaited()
+        with self.assertLogs(guard_bot.logger, level="ERROR"):
+            asyncio.run(run())
+
+    def test_welcome_handler_does_not_send_welcome_when_database_is_unavailable(self):
+        message = self.make_automatic_message()
+        message.new_chat_members = [
+            SimpleNamespace(is_bot=False, full_name="New member")
+        ]
+        async def run():
+            with mock.patch.object(
+                guard_bot, "ensure_group",
+                side_effect=sqlite3.OperationalError("disk error")
+            ):
+                await self.handlers["new_members"](message)
+        with self.assertLogs(guard_bot.logger, level="ERROR"):
+            asyncio.run(run())
+        message.reply.assert_not_awaited()
+
 if __name__ == "__main__":
     unittest.main()
