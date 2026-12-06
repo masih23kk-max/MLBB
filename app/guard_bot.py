@@ -532,19 +532,26 @@ def build_dispatcher(bot):
             return
         forward_lock = get_setting(message.chat.id, "forwardlock_enabled", "0") == "1"
         media_lock = get_setting(message.chat.id, "medialock_enabled", "0") == "1"
-        if not forward_lock and not media_lock:
+        caption = message.caption or ""
+        caption_filters = caption and any(
+            get_setting(message.chat.id, key, "0") == "1"
+            for key in (
+                "wordfilter_enabled", "adfilter_enabled",
+                "antilink_enabled", "antispam_enabled",
+            )
+        )
+        if not forward_lock and not media_lock and not caption_filters:
             return
         # Group administrators are exempt from every moderation filter,
-        # including the forwarded-message lock.
+        # including caption checks and the forwarded-message lock.
         if await is_sender_admin(message):
             return
         if forward_lock and is_forwarded_message(message):
             await safe_delete(message, "delete_forwarded", "forward lock enabled")
             return
 
-        # Captions on photos, videos and documents must receive the same
+        # Captions on photos, videos and documents receive the same
         # text-based checks as ordinary group messages.
-        caption = message.caption or ""
         if caption:
             if get_setting(message.chat.id, "wordfilter_enabled", "0") == "1":
                 matched_word = contains_blocked_word(
