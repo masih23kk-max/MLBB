@@ -49,6 +49,7 @@ MEDIA_CONTENT_TYPES = [
 async def is_group_admin(message):
     if (
         not message.chat
+        or not is_allowed_group(message.chat.id)
         or message.chat.type not in ("group", "supergroup")
         or not message.from_user
     ):
@@ -61,6 +62,8 @@ async def is_group_admin(message):
 
 
 async def require_admin(message):
+    if not message.chat or not is_allowed_group(message.chat.id):
+        return False
     if not await is_group_admin(message):
         await message.reply("این دستور فقط برای مدیران گروه است.")
         return False
@@ -209,6 +212,8 @@ def build_dispatcher(bot):
 
     @dispatcher.message_handler(content_types=types.ContentTypes.NEW_CHAT_MEMBERS)
     async def new_members(message: types.Message):
+        if not is_allowed_group(message.chat.id):
+            return
         try:
             ensure_group(message.chat.id, message.chat.title)
             if get_setting(message.chat.id, "welcome_enabled", "1") == "1":
@@ -749,6 +754,8 @@ def build_dispatcher(bot):
 
     @dispatcher.message_handler(content_types=types.ContentTypes.TEXT)
     async def moderate_text(message: types.Message):
+        if not is_allowed_group(message.chat.id):
+            return
         try:
             if message.chat.type not in ("group", "supergroup") or not (message.from_user or message.sender_chat):
                 return
@@ -782,6 +789,8 @@ def build_dispatcher(bot):
             logger.exception("Database error while moderating text in chat %s", message.chat.id)
     @dispatcher.message_handler(content_types=MEDIA_CONTENT_TYPES)
     async def moderate_media(message: types.Message):
+        if not is_allowed_group(message.chat.id):
+            return
         try:
             if message.chat.type not in ("group", "supergroup") or not (message.from_user or message.sender_chat):
                 return
