@@ -132,6 +132,19 @@ def initialize_database():
     CREATE INDEX IF NOT EXISTS idx_playback_queue_chat_order
         ON playback_queue(chat_id, id);
 
+    CREATE TABLE IF NOT EXISTS playback_state (
+        chat_id INTEGER PRIMARY KEY,
+        status TEXT NOT NULL DEFAULT 'idle'
+            CHECK (status IN ('idle', 'playing', 'paused')),
+        item_id INTEGER,
+        requested_by INTEGER,
+        media_type TEXT CHECK (media_type IN ('audio', 'video') OR media_type IS NULL),
+        source TEXT,
+        title TEXT,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (chat_id) REFERENCES groups(chat_id) ON DELETE CASCADE
+    );
+
     CREATE INDEX IF NOT EXISTS idx_playback_sessions_chat_updated
         ON playback_sessions(chat_id, updated_at);
     CREATE INDEX IF NOT EXISTS idx_subscriptions_owner_status_expiry
