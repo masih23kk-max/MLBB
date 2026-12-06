@@ -368,13 +368,9 @@ def build_dispatcher(bot):
                 message.chat.id, target.id,
                 permissions=types.ChatPermissions(
                     can_send_messages=False,
+                    # aiogram 2.25.1 exposes the legacy media permission field.
+                    # Keep this constructor compatible with the pinned dependency.
                     can_send_media_messages=False,
-                    can_send_audios=False,
-                    can_send_documents=False,
-                    can_send_photos=False,
-                    can_send_videos=False,
-                    can_send_video_notes=False,
-                    can_send_voice_notes=False,
                     can_send_polls=False,
                     can_send_other_messages=False,
                     can_add_web_page_previews=False,
