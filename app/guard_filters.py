@@ -17,7 +17,15 @@ PROMOTION_TERMS = (
 def normalize_text(value):
     """Normalize Persian/Arabic letter variants and invisible separators."""
     text = (value or "").lower()
-    text = text.replace("ي", "ی").replace("ى", "ی").replace("ك", "ک")
+    # Normalize common Arabic keyboard variants to their Persian equivalents.
+    text = text.translate(str.maketrans({
+        "ي": "ی", "ى": "ی", "ئ": "ی",
+        "ك": "ک", "ة": "ه", "ۀ": "ه",
+        "أ": "ا", "إ": "ا", "ٱ": "ا",
+        "ؤ": "و", "ـ": "",
+    }))
+    # Arabic vowel marks and directional controls should not split a match.
+    text = re.sub(r"[\u064b-\u065f\u0670]", "", text)
     text = text.replace("\u200c", " ").replace("\u200f", "").replace("\u200e", "")
     text = re.sub(r"[^0-9a-zآ-ی]+", " ", text)
     return re.sub(r"\s+", " ", text).strip()
