@@ -48,6 +48,20 @@ class GuardModerationCommandTests(unittest.TestCase):
                 await self.handlers[handler_name](message)
         asyncio.run(run())
 
+    def test_mute_fails_closed_when_telegram_cannot_verify_target(self):
+        class TelegramUnavailable(Exception):
+            pass
+
+        target = SimpleNamespace(id=77, is_bot=False, full_name="Member")
+        message = self.make_message("mute", target, "10m")
+        message.bot.get_chat_member.side_effect = TelegramUnavailable("offline")
+
+        with mock.patch.object(guard_bot, "TelegramAPIError", TelegramUnavailable):
+            self.run_with_admin("mute_user", message)
+
+        message.bot.restrict_chat_member.assert_not_awaited()
+        message.reply.assert_awaited_once()
+
     def test_mute_refuses_group_administrator(self):
         target = SimpleNamespace(id=77, is_bot=False, full_name="Admin")
         message = self.make_message("mute", target, "10m")
