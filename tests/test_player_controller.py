@@ -71,6 +71,14 @@ class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
         await self.controller.reconcile_once()
         self.calls.leave_call.assert_awaited_once_with(-1001)
 
+    async def test_shutdown_leaves_active_group_call(self):
+        self.states = [state()]
+        await self.controller.reconcile_once()
+        await self.controller.shutdown()
+        self.calls.leave_call.assert_awaited_once_with(-1001)
+        self.assertEqual(self.controller._observed, {})
+        self.assertEqual(self.controller._started_at, {})
+
     async def test_recent_transition_stream_end_is_ignored(self):
         self.states = [state()]
         await self.controller.reconcile_once()
