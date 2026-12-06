@@ -106,7 +106,7 @@ def build_dispatcher(bot):
             await message.reply("خواندن صف ممکن نشد؛ دوباره تلاش کن.")
             return
         if not items:
-            await message.reply("صف این گروه خالی است.")
+            await message.reply("صف انتظار خالی است؛ وضعیت مورد جاری پاک شد.")
             return
         lines = [
             "{}. [{}] {} (درخواست‌دهنده: {})".format(
@@ -122,7 +122,7 @@ def build_dispatcher(bot):
             return
         try:
             ensure_group(message.chat.id, message.chat.title)
-            item = player_storage.pop_next(message.chat.id)
+            item = player_storage.skip_current(message.chat.id)
         except sqlite3.Error:
             logger.exception("Could not skip queue item in chat %s", message.chat.id)
             await message.reply("ردکردن مورد صف ممکن نشد؛ خطای پایگاه‌داده.")
@@ -131,7 +131,8 @@ def build_dispatcher(bot):
             await message.reply("صف این گروه خالی است.")
         else:
             await message.reply(
-                "مورد اول از صف حذف شد: {}".format(item["title"])
+                "مورد جاری به این مورد بعدی تغییر کرد: {}\n"
+                "این فقط تغییر وضعیت ذخیره‌شده است؛ پخش زنده هنوز فعال نیست.".format(item["title"])
             )
 
     @dispatcher.message_handler(commands=["clearqueue"])
