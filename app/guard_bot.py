@@ -10,7 +10,7 @@ from app.config import GUARD_BOT_TOKEN, LOG_LEVEL
 from app.database import initialize_database
 from app.moderation import build_unmute_permissions, parse_duration
 from app.guard_filters import (
-    LINK_RE, contains_blocked_word, is_advertisement, is_forwarded_message,
+    contains_link, contains_blocked_word, is_advertisement, is_forwarded_message,
 )
 from app.guard_storage import (
     add_warning,
@@ -617,10 +617,10 @@ def build_dispatcher(bot):
             if matched_word:
                 await safe_delete(message, "delete_blocked_word", "matched={}".format(matched_word))
                 return
-        if get_setting(message.chat.id, "adfilter_enabled", "0") == "1" and is_advertisement(text_value):
+        if get_setting(message.chat.id, "adfilter_enabled", "0") == "1" and is_advertisement(text_value, message.entities):
             await safe_delete(message, "delete_advertisement", "promotional link detected")
             return
-        if get_setting(message.chat.id, "antilink_enabled", "0") == "1" and LINK_RE.search(text_value):
+        if get_setting(message.chat.id, "antilink_enabled", "0") == "1" and contains_link(text_value, message.entities):
             await safe_delete(message, "delete_link", "link detected")
             return
         if get_setting(message.chat.id, "antispam_enabled", "0") == "1":
@@ -671,7 +671,7 @@ def build_dispatcher(bot):
                     return
             if (
                 get_setting(message.chat.id, "adfilter_enabled", "0") == "1"
-                and is_advertisement(caption)
+                and is_advertisement(caption, message.caption_entities)
             ):
                 await safe_delete(
                     message, "delete_advertisement",
@@ -680,7 +680,7 @@ def build_dispatcher(bot):
                 return
             if (
                 get_setting(message.chat.id, "antilink_enabled", "0") == "1"
-                and LINK_RE.search(caption)
+                and contains_link(caption, message.caption_entities)
             ):
                 await safe_delete(
                     message, "delete_link", "link detected in media caption"
