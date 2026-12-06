@@ -115,6 +115,20 @@ def get_bot_permission_status(member):
         "can_restrict_members": bool(getattr(member, "can_restrict_members", False)),
     }
 
+def is_protected_moderation_target(target, actor_id=None, member=None):
+    """Reject bots, the acting moderator, and group admins as moderation targets."""
+    if target is None or bool(getattr(target, "is_bot", False)):
+        return True
+    target_id = getattr(target, "id", None)
+    if target_id is None or (actor_id is not None and target_id == actor_id):
+        return True
+    if member is not None and getattr(member, "status", None) in (
+        "creator", "administrator"
+    ):
+        return True
+    return False
+
+
 def is_banned_group_member(member):
     """Return whether Telegram reports the user as banned from this group."""
     return member.status == "kicked"
@@ -422,7 +436,7 @@ def build_dispatcher(bot):
             await message.reply("برای اخطار، روی پیام کاربر ریپلای کن و /warn بفرست.")
             return
         target = message.reply_to_message.from_user
-        if target.is_bot or target.id == message.from_user.id:
+        if is_protected_moderation_target(target, message.from_user.id):
             await message.reply("برای این کاربر نمی‌توان اخطار ثبت کرد.")
             return
         try:
@@ -437,7 +451,7 @@ def build_dispatcher(bot):
                 "هیچ اخطاری ثبت نشد."
             )
             return
-        if target_member.status in ("creator", "administrator"):
+        if is_protected_moderation_target(target, message.from_user.id, target_member):
             await message.reply("برای مدیران گروه اخطار ثبت نمی‌شود.")
             return
         if not is_active_group_member(target_member):
