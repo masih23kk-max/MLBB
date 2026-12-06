@@ -628,12 +628,12 @@ def build_dispatcher(bot):
             await message.reply("برای رفع سکوت، روی پیام عضو ریپلای کن و /unmute بفرست.")
             return
         target = message.reply_to_message.from_user
-        if target.is_bot or target.id == message.from_user.id:
+        if is_protected_moderation_target(target, message.from_user.id):
             await message.reply("برای این کاربر نمی‌توان رفع سکوت انجام داد.")
             return
         try:
             target_member = await message.bot.get_chat_member(message.chat.id, target.id)
-            if target_member.status in ("creator", "administrator"):
+            if is_protected_moderation_target(target, message.from_user.id, target_member):
                 await message.reply("این کاربر مدیر گروه است و محدودیت سکوت ندارد.")
                 return
             if not is_active_group_member(target_member):
@@ -668,12 +668,12 @@ def build_dispatcher(bot):
             await message.reply("برای مسدودسازی، روی پیام عضو ریپلای کن و /ban بفرست.")
             return
         target = message.reply_to_message.from_user
-        if target.is_bot or target.id == message.from_user.id:
+        if is_protected_moderation_target(target, message.from_user.id):
             await message.reply("نمی‌توان این کاربر را مسدود کرد.")
             return
         try:
             target_member = await message.bot.get_chat_member(message.chat.id, target.id)
-            if target_member.status in ("creator", "administrator"):
+            if is_protected_moderation_target(target, message.from_user.id, target_member):
                 await message.reply("امکان مسدودسازی مدیران گروه وجود ندارد.")
                 return
             if target_member.status == "kicked":
@@ -701,12 +701,12 @@ def build_dispatcher(bot):
             await message.reply("برای رفع مسدودی، روی پیام قبلی کاربر ریپلای کن و /unban بفرست.")
             return
         target = message.reply_to_message.from_user
-        if target.is_bot or target.id == message.from_user.id:
+        if is_protected_moderation_target(target, message.from_user.id):
             await message.reply("برای این کاربر نمی‌توان رفع مسدودی انجام داد.")
             return
         try:
             target_member = await message.bot.get_chat_member(message.chat.id, target.id)
-            if target_member.status in ("creator", "administrator"):
+            if is_protected_moderation_target(target, message.from_user.id, target_member):
                 await message.reply("این کاربر مدیر گروه است و مسدود نیست.")
                 return
             if not is_banned_group_member(target_member):
