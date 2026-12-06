@@ -80,10 +80,10 @@ async def run_service(client, calls, wait_fn=None, controller=None):
             except asyncio.CancelledError:
                 pass
         try:
-            if calls_started:
-                await calls.stop()
+            if controller is not None:
+                await controller.shutdown()
         except Exception:
-            logger.exception("Could not stop PyTgCalls cleanly")
+            logger.exception("Could not leave active group calls cleanly")
         finally:
             if client_started:
                 try:
