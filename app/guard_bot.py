@@ -58,7 +58,7 @@ def build_dispatcher(bot):
         ensure_group(message.chat.id, message.chat.title)
         if get_setting(message.chat.id, "welcome_enabled", "1") == "1":
             for member in message.new_chat_members:
-                if member.id != bot.id:
+                if not member.is_bot:
                     await message.reply("خوش اومدی {}! 🌱".format(member.full_name))
 
     @dispatcher.my_chat_member_handler()
@@ -104,7 +104,7 @@ def build_dispatcher(bot):
             "روشن" if value == "1" else "خاموش",
         ))
 
-    @dispatcher.message_handler(commands=["warn"], commands_prefix="/")
+    @dispatcher.message_handler(commands=["warn"])
     async def warn_user(message: types.Message):
         if not await require_admin(message):
             return
