@@ -87,6 +87,22 @@ class PlayerStorageTests(unittest.TestCase):
         self.assertFalse(player_storage.resume_playback(-1001))
         self.assertFalse(player_storage.stop_playback(-1001))
 
+    def test_skip_current_promotes_next_item_atomically(self):
+        player_storage.enqueue(-1001, 10, "audio", "file-a", "First")
+        player_storage.enqueue(-1001, 10, "audio", "file-b", "Second")
+        self.assertEqual(player_storage.start_next(-1001)["title"], "First")
+        self.assertEqual(player_storage.skip_current(-1001)["title"], "Second")
+        state = player_storage.get_playback_state(-1001)
+        self.assertEqual(state["title"], "Second")
+        self.assertEqual(state["status"], "playing")
+        self.assertEqual(player_storage.get_queue(-1001), [])
+
+    def test_skip_current_on_empty_queue_clears_current_state(self):
+        player_storage.enqueue(-1001, 10, "audio", "file-a", "First")
+        player_storage.start_next(-1001)
+        self.assertIsNone(player_storage.skip_current(-1001))
+        self.assertEqual(player_storage.get_playback_state(-1001)["status"], "idle")
+
 
 if __name__ == "__main__":
     unittest.main()
