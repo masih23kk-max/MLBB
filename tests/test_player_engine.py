@@ -2,6 +2,7 @@
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
+from app import group_access
 from app.player_engine import (
     PlayerEngineUnavailable,
     create_engine,
@@ -33,13 +34,24 @@ class PlayerEngineTests(unittest.IsolatedAsyncioTestCase):
     async def test_play_source_awaits_library_after_validation(self):
         engine = Mock()
         engine.play = AsyncMock(return_value="playing")
-        result = await play_source(
-            engine, -100123, "  https://example.test/audio.mp3  "
-        )
+        with patch.object(group_access, "ALLOWED_GROUP_ID", -100123):
+            result = await play_source(
+                engine, -100123, "  https://example.test/audio.mp3  "
+            )
         self.assertEqual(result, "playing")
         engine.play.assert_awaited_once_with(
             -100123, "https://example.test/audio.mp3"
         )
+
+    async def test_play_source_rejects_another_group_before_engine_call(self):
+        engine = Mock()
+        engine.play = AsyncMock()
+        with patch.object(group_access, "ALLOWED_GROUP_ID", -100123):
+            with self.assertRaisesRegex(ValueError, "configured MLBB group"):
+                await play_source(
+                    engine, -100999, "https://example.test/audio.mp3"
+                )
+        engine.play.assert_not_awaited()
 
     async def test_play_source_rejects_local_network_urls(self):
         with self.assertRaises(ValueError):
