@@ -22,6 +22,8 @@ class AllowedGroupMiddleware(BaseMiddleware):
         message = (
             getattr(update, "message", None)
             or getattr(update, "edited_message", None)
+            or getattr(update, "channel_post", None)
+            or getattr(update, "edited_channel_post", None)
         )
         membership = getattr(update, "my_chat_member", None)
         callback = getattr(update, "callback_query", None)
