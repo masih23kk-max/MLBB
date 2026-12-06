@@ -132,7 +132,7 @@ def build_dispatcher(bot):
         else:
             await message.reply(
                 "مورد جاری به این مورد بعدی تغییر کرد: {}\n"
-                "اگر سرویس پخش زنده فعال باشد، جریان به این مورد منتقل می‌شود.".format(item["title"])
+                "سرویس پخش زنده در نوبت بعدی همگام‌سازی این تغییر را اعمال می‌کند.".format(item["title"])
             )
 
     @dispatcher.message_handler(commands=["clearqueue"])
@@ -173,7 +173,7 @@ def build_dispatcher(bot):
             return
         await message.reply(
             "این مورد به‌عنوان مورد جاری ثبت شد: {}\n"
-            "اگر سرویس پخش زنده فعال باشد، پخش این مورد آغاز می‌شود.".format(item["title"])
+            "سرویس پخش زنده در صورت فعال بودن، این مورد را اجرا می‌کند.".format(item["title"])
         )
 
     @dispatcher.message_handler(commands=["now"])
@@ -222,8 +222,8 @@ def build_dispatcher(bot):
             return
         if changed:
             await message.reply(
-                success + "\nاین تغییر فعلاً فقط در وضعیت ذخیره‌شده اعمال شده و "
-                "کنترل جریان صوتی/تصویری واقعی هنوز متصل نیست."
+                success + "\n"
+                "سرویس پخش زنده در صورت فعال بودن، این تغییر را اعمال می‌کند."
             )
         else:
             await message.reply(failure)
