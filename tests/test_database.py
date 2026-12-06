@@ -1,0 +1,47 @@
+"""Tests for the shared MLBB SQLite schema."""
+import tempfile
+import unittest
+from pathlib import Path
+
+from app import database
+
+
+class DatabaseTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.original_path = database.DATABASE_PATH
+        database.DATABASE_PATH = Path(self.temp_dir.name) / "test.sqlite3"
+
+    def tearDown(self):
+        database.DATABASE_PATH = self.original_path
+        self.temp_dir.cleanup()
+
+    def test_initialize_database_creates_expected_tables(self):
+        database.initialize_database()
+        with database.get_connection() as connection:
+            rows = connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            ).fetchall()
+        table_names = {row["name"] for row in rows}
+        self.assertTrue({
+            "groups",
+            "group_settings",
+            "user_warnings",
+            "moderation_logs",
+            "playback_sessions",
+            "subscriptions",
+        }.issubset(table_names))
+
+    def test_initialize_database_is_safe_to_run_twice(self):
+        database.initialize_database()
+        database.initialize_database()
+        with database.get_connection() as connection:
+            count = connection.execute(
+                "SELECT COUNT(*) AS count FROM sqlite_master "
+                "WHERE type = 'table' AND name = 'groups'"
+            ).fetchone()["count"]
+        self.assertEqual(count, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
