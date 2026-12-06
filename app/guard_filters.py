@@ -1,7 +1,12 @@
 """Text normalization and conservative advertisement detection for MLBB GUARD."""
 import re
 
-LINK_RE = re.compile(r"(https?://|www\.|t\.me/|telegram\.me/)", re.IGNORECASE)
+LINK_RE = re.compile(
+    r"(https?://|www\\.|t\\.me/|telegram\\.me/|(?<![@\\w.-])"
+    r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+"
+    r"[a-z]{2,63}(?::[0-9]{1,5})?(?:/[^\\s]*)?)",
+    re.IGNORECASE,
+)
 PROMOTION_TERMS = (
     "تبلیغ", "فروش", "خرید", "تخفیف", "سفارش", "قیمت ویژه",
     "عضو شو", "جوین شو", "کانال ما", "کد تخفیف",
