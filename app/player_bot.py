@@ -1,7 +1,7 @@
 """Entry point and queue commands for MLBB PLAYER.
 
-This module manages queue metadata only. It does not claim to stream media
-into Telegram voice/video chats.
+Commands persist queue and playback state. The separate player_service process
+applies those changes to real Telegram group-call streams when it is running.
 """
 import logging
 import sqlite3
@@ -160,7 +160,12 @@ def build_dispatcher(bot):
             await message.reply("ثبت مورد جاری ممکن نشد؛ خطای پایگاه‌داده.")
             return
         if item is None:
-            state = player_storage.get_playback_state(message.chat.id)
+            try:
+                state = player_storage.get_playback_state(message.chat.id)
+            except sqlite3.Error:
+                logger.exception("Could not read playback state in chat %s", message.chat.id)
+                await message.reply("خواندن وضعیت پخش ممکن نشد؛ دوباره تلاش کن.")
+                return
             if state["status"] in ("playing", "paused"):
                 await message.reply("برای این گروه از قبل یک مورد جاری ثبت شده است.")
             else:
