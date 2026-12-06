@@ -263,5 +263,29 @@ class GuardModerationCommandTests(unittest.TestCase):
         message.reply.assert_awaited_once()
         self.assertIn("خواندن سوابق", message.reply.await_args.args[0])
 
+
+    def test_warning_commands_refuse_anonymous_reply_without_user_id(self):
+        for command, handler_name in (
+            ("warn", "warn_user"),
+            ("warns", "warning_management"),
+            ("clearwarns", "warning_management"),
+        ):
+            with self.subTest(command=command):
+                message = self.make_message(command, None)
+                async def run():
+                    with mock.patch.object(
+                        guard_bot, "require_admin",
+                        new=mock.AsyncMock(return_value=True)
+                    ), mock.patch.object(guard_bot, "add_warning") as add_warning, \
+                       mock.patch.object(guard_bot, "count_warnings") as count_warnings, \
+                       mock.patch.object(guard_bot, "clear_warnings") as clear_warnings:
+                        await self.handlers[handler_name](message)
+                        add_warning.assert_not_called()
+                        count_warnings.assert_not_called()
+                        clear_warnings.assert_not_called()
+                asyncio.run(run())
+                message.bot.get_chat_member.assert_not_awaited()
+                message.reply.assert_awaited_once()
+
 if __name__ == "__main__":
     unittest.main()
