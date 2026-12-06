@@ -37,6 +37,15 @@ class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
             -1001, "https://example.test/a.mp3"
         )
 
+    async def test_failed_play_is_retried_on_next_reconcile(self):
+        self.states = [state()]
+        self.calls.play.side_effect = [RuntimeError("temporary failure"), None]
+        await self.controller.reconcile_once()
+        self.assertNotIn(-1001, self.controller._observed)
+        await self.controller.reconcile_once()
+        self.assertEqual(self.calls.play.await_count, 2)
+        self.assertEqual(self.controller._observed[-1001], ("playing", 1))
+
     async def test_pause_and_resume_are_applied_to_active_call(self):
         self.states = [state()]
         await self.controller.reconcile_once()
