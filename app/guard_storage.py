@@ -1,10 +1,16 @@
 """Persistence helpers for MLBB GUARD group settings and moderation."""
+import hashlib
+import re
+import time
+
 from app.database import get_connection
 
 DEFAULT_SETTINGS = {
     "guard_enabled": "1",
     "antilink_enabled": "0",
     "welcome_enabled": "1",
+    "antispam_enabled": "0",
+    "medialock_enabled": "0",
 }
 
 
@@ -70,3 +76,36 @@ def log_action(chat_id, actor_id, target_user_id, action, details=""):
             "VALUES (?, ?, ?, ?, ?)",
             (chat_id, actor_id, target_user_id, action, details),
         )
+
+
+def record_message(chat_id, user_id, content, now=None):
+    """Return 'duplicate', 'flood', or None for a normal message."""
+    now = time.time() if now is None else float(now)
+    normalized = re.sub(r"\s+", " ", (content or "").strip().lower())
+    if not normalized:
+        normalized = "[media]"
+    fingerprint = hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+    with get_connection() as connection:
+        connection.execute(
+            "DELETE FROM recent_messages WHERE created_at < ?", (now - 60,)
+        )
+        duplicate = connection.execute(
+            "SELECT 1 FROM recent_messages WHERE chat_id = ? AND user_id = ? "
+            "AND fingerprint = ? AND created_at >= ? LIMIT 1",
+            (chat_id, user_id, fingerprint, now - 30),
+        ).fetchone()
+        count = connection.execute(
+            "SELECT COUNT(*) AS total FROM recent_messages "
+            "WHERE chat_id = ? AND user_id = ? AND created_at >= ?",
+            (chat_id, user_id, now - 10),
+        ).fetchone()["total"]
+        connection.execute(
+            "INSERT INTO recent_messages "
+            "(chat_id, user_id, fingerprint, created_at) VALUES (?, ?, ?, ?)",
+            (chat_id, user_id, fingerprint, now),
+        )
+    if duplicate:
+        return "duplicate"
+    if count >= 6:
+        return "flood"
+    return None
