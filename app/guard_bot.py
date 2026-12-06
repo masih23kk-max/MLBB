@@ -64,6 +64,15 @@ async def require_admin(message):
     return True
 
 
+def is_active_group_member(member):
+    """Return whether a Telegram chat-member record represents a present member."""
+    if member.status == "member":
+        return True
+    return member.status == "restricted" and bool(
+        getattr(member, "is_member", False)
+    )
+
+
 async def is_sender_admin(message):
     # Anonymous administrators and messages sent on behalf of a chat/channel
     # must not be treated as ordinary members by moderation filters.
@@ -266,6 +275,9 @@ def build_dispatcher(bot):
         if target_member.status in ("creator", "administrator"):
             await message.reply("برای مدیران گروه اخطار ثبت نمی‌شود.")
             return
+        if not is_active_group_member(target_member):
+            await message.reply("این کاربر در حال حاضر عضو فعال گروه نیست؛ اخطاری ثبت نشد.")
+            return
         reason = (message.get_args() or "بدون توضیح").strip()[:500]
         add_warning(message.chat.id, target.id, message.from_user.id, reason)
         total = count_warnings(message.chat.id, target.id)
@@ -347,6 +359,9 @@ def build_dispatcher(bot):
             target_member = await message.bot.get_chat_member(message.chat.id, target.id)
             if target_member.status in ("creator", "administrator"):
                 await message.reply("امکان بی‌صدا کردن مدیران گروه وجود ندارد.")
+                return
+            if not is_active_group_member(target_member):
+                await message.reply("این کاربر در حال حاضر عضو فعال گروه نیست.")
                 return
             until = datetime.utcnow() + timedelta(seconds=seconds)
             await message.bot.restrict_chat_member(
