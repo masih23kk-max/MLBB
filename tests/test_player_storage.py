@@ -53,6 +53,40 @@ class PlayerStorageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             player_storage.enqueue(-9999, 10, "audio", "file-a", "Bad")
 
+    def test_start_next_sets_current_track_per_group(self):
+        player_storage.enqueue(-1001, 10, "audio", "file-a", "Song A")
+        player_storage.enqueue(-1002, 20, "video", "file-b", "Video B")
+        self.assertEqual(player_storage.start_next(-1001)["title"], "Song A")
+        state = player_storage.get_playback_state(-1001)
+        self.assertEqual(state["status"], "playing")
+        self.assertEqual(state["title"], "Song A")
+        self.assertEqual(player_storage.get_playback_state(-1002)["status"], "idle")
+
+    def test_start_next_will_not_replace_active_track(self):
+        player_storage.enqueue(-1001, 10, "audio", "file-a", "First")
+        player_storage.enqueue(-1001, 10, "audio", "file-b", "Second")
+        self.assertEqual(player_storage.start_next(-1001)["title"], "First")
+        self.assertIsNone(player_storage.start_next(-1001))
+        self.assertEqual(player_storage.get_playback_state(-1001)["title"], "First")
+        self.assertEqual([x["title"] for x in player_storage.get_queue(-1001)], ["Second"])
+
+    def test_pause_resume_and_stop_transitions(self):
+        player_storage.enqueue(-1001, 10, "audio", "file-a", "Song")
+        player_storage.start_next(-1001)
+        self.assertTrue(player_storage.pause_playback(-1001))
+        self.assertEqual(player_storage.get_playback_state(-1001)["status"], "paused")
+        self.assertTrue(player_storage.resume_playback(-1001))
+        self.assertEqual(player_storage.get_playback_state(-1001)["status"], "playing")
+        self.assertTrue(player_storage.stop_playback(-1001))
+        state = player_storage.get_playback_state(-1001)
+        self.assertEqual(state["status"], "idle")
+        self.assertIsNone(state["title"])
+
+    def test_pause_or_resume_without_matching_state_returns_false(self):
+        self.assertFalse(player_storage.pause_playback(-1001))
+        self.assertFalse(player_storage.resume_playback(-1001))
+        self.assertFalse(player_storage.stop_playback(-1001))
+
 
 if __name__ == "__main__":
     unittest.main()
