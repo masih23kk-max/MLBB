@@ -54,12 +54,14 @@ class PlayerEngineTests(unittest.IsolatedAsyncioTestCase):
         engine.play.assert_not_awaited()
 
     async def test_play_source_rejects_local_network_urls(self):
-        with self.assertRaises(ValueError):
-            await play_source(Mock(), -1001, "http://127.0.0.1/private")
+        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001):
+            with self.assertRaisesRegex(ValueError, "private or local"):
+                await play_source(Mock(), -1001, "http://127.0.0.1/private")
 
-    async def test_play_source_rejects_invalid_input(self):
-        with self.assertRaises(ValueError):
-            await play_source(Mock(), "not-an-id", "source")
+    async def test_play_source_rejects_invalid_chat_id(self):
+        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001):
+            with self.assertRaisesRegex(ValueError, "chat_id must be an integer"):
+                await play_source(Mock(), "not-an-id", "https://example.test/audio.mp3")
 
 
 if __name__ == "__main__":
