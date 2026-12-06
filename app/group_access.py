@@ -29,15 +29,22 @@ class AllowedGroupMiddleware(BaseMiddleware):
         callback = getattr(update, "callback_query", None)
         callback_message = getattr(callback, "message", None) if callback else None
         source = message or membership or callback_message
-        if source is not None:
-            chat = getattr(source, "chat", None)
-            if not chat or not is_allowed_group(chat.id):
-                chat_id = chat.id if chat else None
-                logger.warning(
-                    "Ignored Telegram update from non-authorized chat %s",
-                    chat_id,
-                )
-                raise CancelHandler()
+        if source is None:
+            # Inline queries, inline callbacks and other chat-less updates
+            # cannot be proven to originate from the one authorized group.
+            logger.warning(
+                "Ignored Telegram update without an authorized group context"
+            )
+            raise CancelHandler()
+
+        chat = getattr(source, "chat", None)
+        if not chat or not is_allowed_group(chat.id):
+            chat_id = chat.id if chat else None
+            logger.warning(
+                "Ignored Telegram update from non-authorized chat %s",
+                chat_id,
+            )
+            raise CancelHandler()
 
     async def on_process_message(self, message, data):
         if not message.chat or not is_allowed_group(message.chat.id):
