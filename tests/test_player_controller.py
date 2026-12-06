@@ -3,6 +3,7 @@ import unittest
 import time
 from unittest.mock import AsyncMock, Mock
 
+from app import group_access
 from app.player_controller import PlayerController
 
 
@@ -19,6 +20,11 @@ def state(status="playing", item_id=1, source="https://example.test/a.mp3"):
 
 class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
+        self.group_access_patcher = __import__("unittest.mock", fromlist=["patch"]).patch.object(
+            group_access, "ALLOWED_GROUP_ID", -1001
+        )
+        self.group_access_patcher.start()
+        self.addCleanup(self.group_access_patcher.stop)
         self.calls = Mock()
         self.calls.play = AsyncMock()
         self.calls.pause = AsyncMock()
@@ -162,6 +168,21 @@ class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result)
         self.controller.advance_func.assert_called_once_with(-1001, 1)
         self.calls.play.assert_awaited_with(-1001, "https://example.test/new.mp3")
+
+
+    async def test_reconcile_ignores_state_for_another_group(self):
+        self.states = [dict(state(), chat_id=-1002)]
+        await self.controller.reconcile_once()
+        self.calls.play.assert_not_awaited()
+        self.calls.change_volume_call.assert_not_awaited()
+        self.assertNotIn(-1002, self.controller._observed)
+
+    async def test_stream_end_from_another_group_does_not_advance(self):
+        self.controller.advance_func = Mock(return_value={"id": 2})
+        result = await self.controller.handle_stream_end(-1002)
+        self.assertFalse(result)
+        self.controller.advance_func.assert_not_called()
+        self.calls.play.assert_not_awaited()
 
 
 if __name__ == "__main__":
