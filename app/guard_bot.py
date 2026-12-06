@@ -99,7 +99,8 @@ async def is_sender_admin(message):
 async def safe_delete(message, action, details=""):
     try:
         await message.delete()
-        log_action(message.chat.id, message.bot.id, message.from_user.id, action, details)
+        actor_id = message.from_user.id if message.from_user else message.sender_chat.id
+        log_action(message.chat.id, message.bot.id, actor_id, action, details)
         return True
     except (BadRequest, TelegramAPIError) as exc:
         logger.info("Moderation delete failed in chat %s: %s", message.chat.id, exc)
@@ -510,7 +511,7 @@ def build_dispatcher(bot):
 
     @dispatcher.message_handler(content_types=types.ContentTypes.TEXT)
     async def moderate_text(message: types.Message):
-        if message.chat.type not in ("group", "supergroup") or not message.from_user:
+        if message.chat.type not in ("group", "supergroup") or not (message.from_user or message.sender_chat):
             return
         ensure_group(message.chat.id, message.chat.title)
         if get_setting(message.chat.id, "guard_enabled", "1") != "1":
@@ -533,13 +534,14 @@ def build_dispatcher(bot):
             await safe_delete(message, "delete_link", "link detected")
             return
         if get_setting(message.chat.id, "antispam_enabled", "0") == "1":
-            result = record_message(message.chat.id, message.from_user.id, text_value)
+            actor_id = message.from_user.id if message.from_user else message.sender_chat.id
+            result = record_message(message.chat.id, actor_id, text_value)
             if result:
                 await safe_delete(message, "delete_" + result, result)
 
     @dispatcher.message_handler(content_types=MEDIA_CONTENT_TYPES)
     async def moderate_media(message: types.Message):
-        if message.chat.type not in ("group", "supergroup") or not message.from_user:
+        if message.chat.type not in ("group", "supergroup") or not (message.from_user or message.sender_chat):
             return
         ensure_group(message.chat.id, message.chat.title)
         if get_setting(message.chat.id, "guard_enabled", "1") != "1":
@@ -595,7 +597,8 @@ def build_dispatcher(bot):
                 )
                 return
             if get_setting(message.chat.id, "antispam_enabled", "0") == "1":
-                result = record_message(message.chat.id, message.from_user.id, caption)
+                actor_id = message.from_user.id if message.from_user else message.sender_chat.id
+                result = record_message(message.chat.id, actor_id, caption)
                 if result:
                     await safe_delete(message, "delete_" + result, result)
                     return
