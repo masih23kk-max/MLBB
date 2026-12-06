@@ -224,5 +224,20 @@ class GuardHandlerTests(unittest.TestCase):
             guard_bot.get_normalized_command(message), "clearwarns"
         )
 
+
+    def test_moderation_actor_prefers_sender_chat_over_compatibility_user(self):
+        message = SimpleNamespace(
+            from_user=SimpleNamespace(id=108796882),
+            sender_chat=SimpleNamespace(id=-100987654),
+        )
+        self.assertEqual(guard_bot.get_moderation_actor_id(message), -100987654)
+
+    def test_moderation_actor_falls_back_to_user_when_no_sender_chat(self):
+        message = SimpleNamespace(
+            from_user=SimpleNamespace(id=55),
+            sender_chat=None,
+        )
+        self.assertEqual(guard_bot.get_moderation_actor_id(message), 55)
+
 if __name__ == "__main__":
     unittest.main()
