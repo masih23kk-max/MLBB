@@ -325,9 +325,10 @@ def build_dispatcher(bot):
     async def guard_stats(message: types.Message):
         if not await require_admin(message):
             return
-        ensure_group(message.chat.id, message.chat.title)
-        stats = get_group_stats(message.chat.id)
-        settings = {
+        try:
+            ensure_group(message.chat.id, message.chat.title)
+            stats = get_group_stats(message.chat.id)
+            settings = {
             "محافظت کلی": "guard_enabled",
             "ضدلینک": "antilink_enabled",
             "ضداسپم": "antispam_enabled",
@@ -336,10 +337,14 @@ def build_dispatcher(bot):
             "فیلتر تبلیغات": "adfilter_enabled",
             "قفل فوروارد": "forwardlock_enabled",
         }
-        active = [
-            name for name, key in settings.items()
-            if get_setting(message.chat.id, key, "0") == "1"
-        ]
+            active = [
+                name for name, key in settings.items()
+                if get_setting(message.chat.id, key, "0") == "1"
+            ]
+        except sqlite3.Error:
+            logger.exception("Could not read guard statistics for chat %s", message.chat.id)
+            await message.reply("خواندن آمار گروه به‌دلیل خطای پایگاه‌داده ممکن نشد.")
+            return
         await message.reply(
             "آمار ثبت‌شده MLBB GUARD:\n"
             "تعداد عملیات مدیریتی ثبت‌شده: {}\n"
@@ -355,7 +360,12 @@ def build_dispatcher(bot):
     async def show_moderation_log(message: types.Message):
         if not await require_admin(message):
             return
-        ensure_group(message.chat.id, message.chat.title)
+        try:
+            ensure_group(message.chat.id, message.chat.title)
+        except sqlite3.Error:
+            logger.exception("Could not initialize moderation log for chat %s", message.chat.id)
+            await message.reply("دسترسی به گزارش مدیریتی به‌دلیل خطای پایگاه‌داده ممکن نشد.")
+            return
         try:
             limit = int((message.get_args() or "10").strip())
         except ValueError:
@@ -364,7 +374,12 @@ def build_dispatcher(bot):
         if limit < 1 or limit > 20:
             await message.reply("تعداد رویدادها باید بین ۱ تا ۲۰ باشد.")
             return
-        entries = get_moderation_log(message.chat.id, limit)
+        try:
+            entries = get_moderation_log(message.chat.id, limit)
+        except sqlite3.Error:
+            logger.exception("Could not read moderation log for chat %s", message.chat.id)
+            await message.reply("خواندن گزارش مدیریتی انجام نشد؛ دوباره تلاش کن.")
+            return
         if not entries:
             await message.reply("هنوز رویداد مدیریتی در این گروه ثبت نشده است.")
             return
@@ -431,7 +446,14 @@ def build_dispatcher(bot):
             )
             return
         safe_log_action(message.chat.id, message.from_user.id, target.id, "warn", reason)
-        limit = int(get_setting(message.chat.id, "warning_limit", "3"))
+        try:
+            limit = int(get_setting(message.chat.id, "warning_limit", "3"))
+        except sqlite3.Error:
+            logger.exception("Warning saved but warning limit could not be read for chat %s", message.chat.id)
+            await message.reply(
+                "اخطار ثبت شد و تعداد سوابق {} است؛ اما خواندن سقف اخطار به‌دلیل خطای پایگاه‌داده ممکن نشد.".format(total)
+            )
+            return
         response = "به {} اخطار داده شد. تعداد اخطارها: {}/{}.".format(
             target.full_name, total, limit
         )
