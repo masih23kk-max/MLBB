@@ -323,5 +323,99 @@ class GuardModerationCommandTests(unittest.TestCase):
                 message.bot.unban_chat_member.assert_not_awaited()
                 message.reply.assert_awaited_once()
 
+
+    def make_command_message(self, command, args=""):
+        message = self.make_message(command, None, args)
+        message.reply_to_message = None
+        return message
+
+    def test_toggle_reports_database_initialization_failure(self):
+        message = self.make_command_message("antilink_on")
+        async def run():
+            with mock.patch.object(
+                guard_bot, "require_admin", new=mock.AsyncMock(return_value=True)
+            ), mock.patch.object(
+                guard_bot, "ensure_group", side_effect=sqlite3.OperationalError("disk error")
+            ), mock.patch.object(guard_bot, "set_setting") as set_setting:
+                await self.handlers["toggle_settings"](message)
+                set_setting.assert_not_called()
+        asyncio.run(run())
+        message.reply.assert_awaited_once()
+        self.assertIn("پایگاه‌داده", message.reply.await_args.args[0])
+
+    def test_toggle_does_not_claim_success_when_setting_save_fails(self):
+        message = self.make_command_message("antilink_on")
+        async def run():
+            with mock.patch.object(
+                guard_bot, "require_admin", new=mock.AsyncMock(return_value=True)
+            ), mock.patch.object(guard_bot, "ensure_group"), mock.patch.object(
+                guard_bot, "set_setting", side_effect=sqlite3.OperationalError("disk error")
+            ), mock.patch.object(guard_bot, "safe_log_action") as log_action:
+                await self.handlers["toggle_settings"](message)
+                log_action.assert_not_called()
+        asyncio.run(run())
+        message.reply.assert_awaited_once()
+        self.assertIn("ذخیره تنظیمات انجام نشد", message.reply.await_args.args[0])
+        self.assertNotIn("روشن شد", message.reply.await_args.args[0])
+
+    def test_words_reports_database_read_failure(self):
+        message = self.make_command_message("words")
+        async def run():
+            with mock.patch.object(
+                guard_bot, "require_admin", new=mock.AsyncMock(return_value=True)
+            ), mock.patch.object(guard_bot, "ensure_group"), mock.patch.object(
+                guard_bot, "list_blocked_words",
+                side_effect=sqlite3.OperationalError("disk error")
+            ):
+                await self.handlers["manage_blocked_words"](message)
+        asyncio.run(run())
+        message.reply.assert_awaited_once()
+        self.assertIn("خواندن فهرست", message.reply.await_args.args[0])
+
+    def test_addword_reports_database_write_failure_without_success_claim(self):
+        message = self.make_command_message("addword", "blocked phrase")
+        async def run():
+            with mock.patch.object(
+                guard_bot, "require_admin", new=mock.AsyncMock(return_value=True)
+            ), mock.patch.object(guard_bot, "ensure_group"), mock.patch.object(
+                guard_bot, "add_blocked_word",
+                side_effect=sqlite3.OperationalError("disk error")
+            ), mock.patch.object(guard_bot, "safe_log_action") as log_action:
+                await self.handlers["manage_blocked_words"](message)
+                log_action.assert_not_called()
+        asyncio.run(run())
+        message.reply.assert_awaited_once()
+        self.assertIn("افزودن عبارت انجام نشد", message.reply.await_args.args[0])
+        self.assertNotIn("اضافه شد", message.reply.await_args.args[0])
+
+    def test_warning_limit_save_failure_keeps_old_value(self):
+        message = self.make_command_message("warnlimit", "5")
+        async def run():
+            with mock.patch.object(
+                guard_bot, "require_admin", new=mock.AsyncMock(return_value=True)
+            ), mock.patch.object(guard_bot, "ensure_group"), mock.patch.object(
+                guard_bot, "set_setting", side_effect=sqlite3.OperationalError("disk error")
+            ), mock.patch.object(guard_bot, "safe_log_action") as log_action:
+                await self.handlers["set_warning_limit"](message)
+                log_action.assert_not_called()
+        asyncio.run(run())
+        message.reply.assert_awaited_once()
+        self.assertIn("ذخیره سقف اخطار انجام نشد", message.reply.await_args.args[0])
+        self.assertNotIn("روی 5 تنظیم شد", message.reply.await_args.args[0])
+
+    def test_guard_status_reports_database_read_failure(self):
+        message = self.make_command_message("guard_status")
+        async def run():
+            with mock.patch.object(
+                guard_bot, "require_admin", new=mock.AsyncMock(return_value=True)
+            ), mock.patch.object(guard_bot, "ensure_group"), mock.patch.object(
+                guard_bot, "get_setting",
+                side_effect=sqlite3.OperationalError("disk error")
+            ):
+                await self.handlers["guard_status"](message)
+        asyncio.run(run())
+        message.reply.assert_awaited_once()
+        self.assertIn("خواندن وضعیت محافظت", message.reply.await_args.args[0])
+
 if __name__ == "__main__":
     unittest.main()
