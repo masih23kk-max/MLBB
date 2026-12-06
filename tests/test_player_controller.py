@@ -24,6 +24,7 @@ class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
         self.calls.pause = AsyncMock()
         self.calls.resume = AsyncMock()
         self.calls.leave_call = AsyncMock()
+        self.calls.change_volume_call = AsyncMock()
         self.states = []
         self.controller = PlayerController(
             self.calls, state_loader=lambda: list(self.states),
@@ -45,6 +46,15 @@ class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
         await self.controller.reconcile_once()
         self.assertEqual(self.calls.play.await_count, 2)
         self.assertEqual(self.controller._observed[-1001], ("playing", 1))
+
+    async def test_saved_group_volume_is_applied_and_updated(self):
+        self.states = [dict(state(), volume=65)]
+        await self.controller.reconcile_once()
+        self.calls.change_volume_call.assert_awaited_once_with(-1001, 65)
+        self.states = [dict(state(), volume=120)]
+        await self.controller.reconcile_once()
+        self.calls.change_volume_call.assert_awaited_with(-1001, 120)
+        self.assertEqual(self.controller._observed_volume[-1001], 120)
 
     async def test_pause_and_resume_are_applied_to_active_call(self):
         self.states = [state()]
