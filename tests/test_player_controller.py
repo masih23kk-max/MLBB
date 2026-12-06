@@ -89,6 +89,28 @@ class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
         await self.controller.reconcile_once()
         self.calls.leave_call.assert_awaited_once_with(-1001)
 
+    async def test_failed_leave_is_retried_on_next_reconcile(self):
+        self.states = [state()]
+        await self.controller.reconcile_once()
+        self.states = [state(status="idle", item_id=None, source=None)]
+        self.calls.leave_call.side_effect = [RuntimeError("temporary"), None]
+        await self.controller.reconcile_once()
+        self.assertEqual(self.controller._observed[-1001], ("playing", 1))
+        await self.controller.reconcile_once()
+        self.assertEqual(self.controller._observed[-1001], ("idle", None))
+        self.assertEqual(self.calls.leave_call.await_count, 2)
+
+    async def test_removed_group_leave_failure_is_retried(self):
+        self.states = [state()]
+        await self.controller.reconcile_once()
+        self.states = []
+        self.calls.leave_call.side_effect = [RuntimeError("temporary"), None]
+        await self.controller.reconcile_once()
+        self.assertIn(-1001, self.controller._observed)
+        await self.controller.reconcile_once()
+        self.assertNotIn(-1001, self.controller._observed)
+        self.assertEqual(self.calls.leave_call.await_count, 2)
+
     async def test_shutdown_leaves_active_group_call(self):
         self.states = [state()]
         await self.controller.reconcile_once()
