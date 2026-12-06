@@ -541,6 +541,44 @@ def build_dispatcher(bot):
         if forward_lock and is_forwarded_message(message):
             await safe_delete(message, "delete_forwarded", "forward lock enabled")
             return
+
+        # Captions on photos, videos and documents must receive the same
+        # text-based checks as ordinary group messages.
+        caption = message.caption or ""
+        if caption:
+            if get_setting(message.chat.id, "wordfilter_enabled", "0") == "1":
+                matched_word = contains_blocked_word(
+                    caption, get_blocked_words(message.chat.id)
+                )
+                if matched_word:
+                    await safe_delete(
+                        message, "delete_blocked_word",
+                        "caption matched={}".format(matched_word),
+                    )
+                    return
+            if (
+                get_setting(message.chat.id, "adfilter_enabled", "0") == "1"
+                and is_advertisement(caption)
+            ):
+                await safe_delete(
+                    message, "delete_advertisement",
+                    "promotional link detected in caption",
+                )
+                return
+            if (
+                get_setting(message.chat.id, "antilink_enabled", "0") == "1"
+                and LINK_RE.search(caption)
+            ):
+                await safe_delete(
+                    message, "delete_link", "link detected in media caption"
+                )
+                return
+            if get_setting(message.chat.id, "antispam_enabled", "0") == "1":
+                result = record_message(message.chat.id, message.from_user.id, caption)
+                if result:
+                    await safe_delete(message, "delete_" + result, result)
+                    return
+
         if media_lock:
             await safe_delete(message, "delete_media", "media lock enabled")
 
