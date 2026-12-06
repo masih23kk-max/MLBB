@@ -1,0 +1,3 @@
+# Optional live Telegram group-call engine. Install only on Python 3.10+.
+# Keep separate from requirements.txt so MLBB GUARD remains usable on Python 3.8.
+py-tgcalls[telethon]==3.0.1
