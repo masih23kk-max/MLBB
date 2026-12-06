@@ -7,13 +7,14 @@ MLBB is a Telegram bot project with two independent bots sharing a common core:
 
 ## Current implementation
 
-- Shared SQLite schema and per-group persistent settings, including a configurable warning threshold (default: 3).
+- Shared SQLite schema and per-group persistent settings.
 - GUARD group registration, welcome messages, admin-only status/toggle commands, reply-based warnings, and optional link deletion.
 - Optional anti-spam checks for repeated messages and rapid message bursts. The initial flood threshold is the seventh message within ten seconds; identical messages within thirty seconds are treated as duplicates. Admins are exempt.
 - Optional media lock for photos, videos, documents, animations, stickers, voice/audio messages, and video notes. Admins are exempt.
-- Anti-link, anti-spam, and media lock are disabled by default and can be configured independently in each group.
-- Moderation is an early MVP, not a complete anti-spam/security product. Test it in a private group before using it in a live community.
+- Warning history, per-group warning threshold (default 3), and manual warning cleanup.
+- Manual mute and unmute commands with validated durations from one minute to 30 days.
 - PLAYER currently has only its independent startup scaffold. Telegram Bot API polling alone does not provide live voice/video-chat streaming; that feature needs a separately designed and end-to-end tested implementation.
+- GUARD is an early MVP, not a complete anti-spam/security product. Test it in a private group before using it in a live community.
 
 ## Requirements and setup
 
@@ -32,9 +33,13 @@ Both bots use the shared SQLite database configured by `DATABASE_PATH`.
 - `/antilink_on`, `/antilink_off` — enable or disable link deletion (admins only).
 - `/antispam_on`, `/antispam_off` — enable or disable anti-spam (admins only).
 - `/medialock_on`, `/medialock_off` — enable or disable media lock (admins only).
-- Reply to a member's message with `/warn [reason]` to record a warning (admins only).\n- Reply with `/warns` to view warning history, or `/clearwarns` to clear it (admins only).\n- `/warnlimit 3` sets the group's warning threshold (allowed range: 2–10). Reaching the threshold is reported to admins; automatic muting is intentionally not enabled yet.
+- Reply to a member's message with `/warn [reason]` to record a warning (admins only).
+- Reply with `/warns` to view warning history, or `/clearwarns` to clear it (admins only).
+- `/warnlimit 3` sets the group's warning threshold (allowed range: 2–10). Reaching the threshold is reported to admins; automatic muting is intentionally not enabled.
+- Reply to a member with `/mute 10m` to restrict sending for 1 minute to 30 days. Combined values such as `1h30m` are supported.
+- Reply with `/unmute` to restore standard message permissions.
 
-Reply to a member with /mute 10m to restrict sending for a duration from 1 minute to 30 days; combined values such as 1h30m are supported. Reply with /unmute to restore standard message permissions. Only group admins can use these commands. The bot must have Telegram's Restrict members permission. Bots and group admins cannot be targeted, and successful actions are recorded in the moderation log.\n\nThe bot must be an administrator with permission to delete messages for deletion features to work. Group admins are exempt from automated deletion.
+Only group admins can use moderation commands. The bot must have Telegram's **Restrict members** permission for mute/unmute and **Delete messages** permission for deletion features. Bots and group admins cannot be muted. Successful moderation actions are recorded in the group moderation log.
 
 ## Development
 
