@@ -17,7 +17,7 @@ class ParseDurationTests(unittest.TestCase):
 
     def test_rejects_invalid_or_out_of_range_durations(self):
         values = ("", "0m", "30s", "59s", "1", "abc", "1x", "1mxyz",
-                  "1h-2m", "31d", "  ")
+                  "1h-2m", "1h1h", "1m2m", "30m1h", "1d1h1d", "31d", "  ")
         for value in values:
             with self.subTest(value=value):
                 self.assertIsNone(parse_duration(value))
