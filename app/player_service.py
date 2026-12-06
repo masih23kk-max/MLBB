@@ -59,6 +59,7 @@ async def run_service(client, calls, wait_fn=None, controller=None):
     """Start clients and the queue controller, then cleanly shut them down."""
     client_start_attempted = False
     controller_task = None
+    wait_task = None
     try:
         client_start_attempted = True
         await client.start()
@@ -66,20 +67,32 @@ async def run_service(client, calls, wait_fn=None, controller=None):
         logger.info("MLBB PLAYER live-call service started")
         if controller is not None:
             controller_task = asyncio.create_task(controller.run())
-        if wait_fn is None:
-            await asyncio.Event().wait()
-        else:
-            await wait_fn()
-    finally:
+        wait_operation = wait_fn() if wait_fn is not None else asyncio.Event().wait()
+        wait_task = asyncio.create_task(wait_operation)
         if controller_task is not None:
-            controller_task.cancel()
-            try:
-                await controller_task
-            except asyncio.CancelledError:
-                pass
-            except Exception:
-                # A failed controller must not prevent call/session cleanup.
-                logger.exception("PLAYER controller task exited unexpectedly")
+            done, _ = await asyncio.wait(
+                (wait_task, controller_task),
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if controller_task in done:
+                error = controller_task.exception()
+                if error is not None:
+                    raise error
+                raise RuntimeError("PLAYER controller stopped unexpectedly")
+        await wait_task
+    finally:
+        for task in (controller_task, wait_task):
+            if task is not None and not task.done():
+                task.cancel()
+        for task in (controller_task, wait_task):
+            if task is not None:
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+                except Exception:
+                    # Preserve the primary startup/runtime error while cleaning up.
+                    logger.exception("PLAYER background task exited unexpectedly")
         try:
             if controller is not None:
                 await controller.shutdown()
