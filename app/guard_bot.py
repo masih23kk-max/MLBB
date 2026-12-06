@@ -16,6 +16,8 @@ from app.guard_storage import (
     remove_blocked_word,
     list_blocked_words,
     get_blocked_words,
+    get_moderation_log,
+    get_group_stats,
     count_warnings,
     clear_warnings,
     get_warning_history,
@@ -165,6 +167,61 @@ def build_dispatcher(bot):
         await message.reply("{} {} شد.".format(
             key, "روشن" if value == "1" else "خاموش"
         ))
+
+
+    @dispatcher.message_handler(commands=["guard_stats"])
+    async def guard_stats(message: types.Message):
+        if not await require_admin(message):
+            return
+        ensure_group(message.chat.id, message.chat.title)
+        stats = get_group_stats(message.chat.id)
+        settings = {
+            "ضدلینک": "antilink_enabled",
+            "ضداسپم": "antispam_enabled",
+            "قفل رسانه": "medialock_enabled",
+            "فیلتر کلمات": "wordfilter_enabled",
+            "فیلتر تبلیغات": "adfilter_enabled",
+            "قفل فوروارد": "forwardlock_enabled",
+        }
+        active = [
+            name for name, key in settings.items()
+            if get_setting(message.chat.id, key, "0") == "1"
+        ]
+        await message.reply(
+            "آمار ثبت‌شده MLBB GUARD:\n"
+            "تعداد عملیات مدیریتی ثبت‌شده: {}\n"
+            "تعداد اخطارهای ثبت‌شده: {}\n"
+            "تعداد عبارات ممنوعه: {}\n"
+            "فیلترهای روشن: {}".format(
+                stats["actions"], stats["warnings"], stats["blocked_words"],
+                "، ".join(active) if active else "هیچ‌کدام"
+            )
+        )
+
+    @dispatcher.message_handler(commands=["modlog"])
+    async def show_moderation_log(message: types.Message):
+        if not await require_admin(message):
+            return
+        ensure_group(message.chat.id, message.chat.title)
+        try:
+            limit = int((message.get_args() or "10").strip())
+        except ValueError:
+            await message.reply("روش استفاده: /modlog 10 (عدد بین 1 تا 20)")
+            return
+        if limit < 1 or limit > 20:
+            await message.reply("تعداد رویدادها باید بین ۱ تا ۲۰ باشد.")
+            return
+        entries = get_moderation_log(message.chat.id, limit)
+        if not entries:
+            await message.reply("هنوز رویداد مدیریتی در این گروه ثبت نشده است.")
+            return
+        lines = ["آخرین رویدادهای مدیریتی:"]
+        for index, entry in enumerate(entries, 1):
+            detail = " | {}".format(entry["details"]) if entry["details"] else ""
+            lines.append("{}. {} | {}{}".format(
+                index, entry["action"], entry["created_at"], detail
+            ))
+        await message.reply("\n".join(lines))
 
     @dispatcher.message_handler(commands=["warn"])
     async def warn_user(message: types.Message):
