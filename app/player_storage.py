@@ -42,8 +42,7 @@ def enqueue(chat_id, requested_by, media_type, source, title):
 
 def get_queue(chat_id, limit=50):
     """Return a group's next queue items without exposing other groups."""
-    if isinstance(chat_id, bool) or not isinstance(chat_id, int):
-        raise ValueError("chat_id must be an integer")
+    _validate_chat_id(chat_id)
     if isinstance(limit, bool) or not isinstance(limit, int):
         raise ValueError("limit must be an integer")
     limit = max(1, min(limit, 100))
@@ -58,8 +57,7 @@ def get_queue(chat_id, limit=50):
 
 def pop_next(chat_id):
     """Atomically remove and return the next item for one group."""
-    if isinstance(chat_id, bool) or not isinstance(chat_id, int):
-        raise ValueError("chat_id must be an integer")
+    _validate_chat_id(chat_id)
     with get_connection() as connection:
         # Serialize consumers so two workers cannot return the same queue item.
         connection.execute("BEGIN IMMEDIATE")
@@ -76,8 +74,7 @@ def pop_next(chat_id):
 
 def clear_queue(chat_id):
     """Delete only the selected group's pending queue items."""
-    if isinstance(chat_id, bool) or not isinstance(chat_id, int):
-        raise ValueError("chat_id must be an integer")
+    _validate_chat_id(chat_id)
     with get_connection() as connection:
         cursor = connection.execute(
             "DELETE FROM playback_queue WHERE chat_id = ?", (chat_id,)
@@ -87,8 +84,7 @@ def clear_queue(chat_id):
 
 def get_playback_state(chat_id):
     """Return the current group's playback state, or an idle state."""
-    if isinstance(chat_id, bool) or not isinstance(chat_id, int):
-        raise ValueError("chat_id must be an integer")
+    _validate_chat_id(chat_id)
     with get_connection() as connection:
         row = connection.execute(
             """SELECT chat_id, status, item_id, requested_by, media_type,
@@ -110,8 +106,7 @@ def start_next(chat_id):
 
     This updates metadata only; no audio/video stream is started.
     """
-    if isinstance(chat_id, bool) or not isinstance(chat_id, int):
-        raise ValueError("chat_id must be an integer")
+    _validate_chat_id(chat_id)
     with get_connection() as connection:
         connection.execute("BEGIN IMMEDIATE")
         state = connection.execute(
@@ -145,8 +140,7 @@ def start_next(chat_id):
 
 def pause_playback(chat_id):
     """Mark current playback as paused; return False if nothing is playing."""
-    if isinstance(chat_id, bool) or not isinstance(chat_id, int):
-        raise ValueError("chat_id must be an integer")
+    _validate_chat_id(chat_id)
     with get_connection() as connection:
         cursor = connection.execute(
             """UPDATE playback_state SET status = 'paused',
@@ -159,8 +153,7 @@ def pause_playback(chat_id):
 
 def resume_playback(chat_id):
     """Mark a paused item as playing; return False if none is paused."""
-    if isinstance(chat_id, bool) or not isinstance(chat_id, int):
-        raise ValueError("chat_id must be an integer")
+    _validate_chat_id(chat_id)
     with get_connection() as connection:
         cursor = connection.execute(
             """UPDATE playback_state SET status = 'playing',
@@ -173,8 +166,7 @@ def resume_playback(chat_id):
 
 def stop_playback(chat_id):
     """Clear the current item and return to idle without touching the queue."""
-    if isinstance(chat_id, bool) or not isinstance(chat_id, int):
-        raise ValueError("chat_id must be an integer")
+    _validate_chat_id(chat_id)
     with get_connection() as connection:
         cursor = connection.execute(
             """UPDATE playback_state SET status = 'idle', item_id = NULL,
@@ -192,8 +184,7 @@ def skip_current(chat_id):
     If no current item exists, the next queued item becomes current. Metadata
     only is changed; this function does not control an actual media stream.
     """
-    if isinstance(chat_id, bool) or not isinstance(chat_id, int):
-        raise ValueError("chat_id must be an integer")
+    _validate_chat_id(chat_id)
     with get_connection() as connection:
         connection.execute("BEGIN IMMEDIATE")
         row = connection.execute(
@@ -251,8 +242,7 @@ def advance_after_end(chat_id, expected_item_id):
     Returns False when the event is stale, None when the queue is empty, or
     the newly promoted item. The compare-and-update is atomic across processes.
     """
-    if isinstance(chat_id, bool) or not isinstance(chat_id, int):
-        raise ValueError("chat_id must be an integer")
+    _validate_chat_id(chat_id)
     if isinstance(expected_item_id, bool) or not isinstance(expected_item_id, int):
         raise ValueError("expected_item_id must be an integer")
     with get_connection() as connection:
@@ -293,8 +283,7 @@ def advance_after_end(chat_id, expected_item_id):
 
 def get_volume(chat_id):
     """Return a group volume level, defaulting to 100 percent."""
-    if isinstance(chat_id, bool) or not isinstance(chat_id, int):
-        raise ValueError("chat_id must be an integer")
+    _validate_chat_id(chat_id)
     with get_connection() as connection:
         row = connection.execute(
             "SELECT volume FROM playback_volume WHERE chat_id = ?", (chat_id,)
@@ -304,8 +293,7 @@ def get_volume(chat_id):
 
 def set_volume(chat_id, volume):
     """Save a group's volume percentage from 0 through 200."""
-    if isinstance(chat_id, bool) or not isinstance(chat_id, int):
-        raise ValueError("chat_id must be an integer")
+    _validate_chat_id(chat_id)
     if isinstance(volume, bool) or not isinstance(volume, int) or not 0 <= volume <= 200:
         raise ValueError("volume must be an integer between 0 and 200")
     with get_connection() as connection:
