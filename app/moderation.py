@@ -14,13 +14,20 @@ def parse_duration(value):
     text = value.strip().lower()
     position = 0
     total = 0
+    previous_unit_rank = 4
     for match in _DURATION_TOKEN.finditer(text):
         if match.start() != position:
+            return None
+        unit = match.group(2).lower()
+        unit_rank = {"d": 3, "h": 2, "m": 1}[unit]
+        # Require each unit at most once and in descending order (e.g. 1h30m).
+        if unit_rank >= previous_unit_rank:
             return None
         amount = int(match.group(1))
         if amount <= 0:
             return None
-        total += amount * _DURATION_UNITS[match.group(2).lower()]
+        total += amount * _DURATION_UNITS[unit]
+        previous_unit_rank = unit_rank
         position = match.end()
     if position != len(text) or total < MIN_MUTE_SECONDS or total > MAX_MUTE_SECONDS:
         return None
