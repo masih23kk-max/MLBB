@@ -34,8 +34,11 @@ def is_advertisement(message):
     text = message or ""
     if not LINK_RE.search(text):
         return False
-    normalized = normalize_text(text)
-    return any(normalize_text(term) in normalized for term in PROMOTION_TERMS)
+    normalized = " " + normalize_text(text) + " "
+    return any(
+        (" " + normalize_text(term) + " ") in normalized
+        for term in PROMOTION_TERMS
+    )
 
 
 
