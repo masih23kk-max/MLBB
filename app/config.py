@@ -1,4 +1,4 @@
-""""Environment-backed configuration for MLBB."""
+"""Environment-backed configuration for MLBB."""
 import os
 from pathlib import Path
 
