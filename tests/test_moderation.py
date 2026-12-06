@@ -25,6 +25,9 @@ class ParseDurationTests(unittest.TestCase):
     def test_accepts_whitespace_and_uppercase(self):
         self.assertEqual(parse_duration(" 2H "), 7200)
 
+    def test_rejects_extremely_long_numeric_duration_without_raising(self):
+        self.assertIsNone(parse_duration("9" * 5000 + "m"))
+
 
 class BuildUnmutePermissionsTests(unittest.TestCase):
     class Defaults:
@@ -97,7 +100,6 @@ class BuildUnmutePermissionsTests(unittest.TestCase):
         self.assertNotIn("can_send_media_messages", permissions)
 
 
-
 class AiogramPermissionCompatibilityTests(unittest.TestCase):
     def test_pinned_aiogram_accepts_legacy_media_restriction_fields(self):
         permissions = types.ChatPermissions(
@@ -109,6 +111,7 @@ class AiogramPermissionCompatibilityTests(unittest.TestCase):
         )
         self.assertFalse(permissions.can_send_messages)
         self.assertFalse(permissions.can_send_media_messages)
+
 
 if __name__ == "__main__":
     unittest.main()
