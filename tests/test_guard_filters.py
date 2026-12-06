@@ -4,7 +4,7 @@ import unittest
 from types import SimpleNamespace
 
 from app.guard_filters import (
-    contains_blocked_word, is_advertisement, is_forwarded_message, normalize_text,
+    contains_blocked_word, is_advertisement, is_forwarded_message, normalize_text, LINK_RE,
 )
 
 
@@ -15,6 +15,12 @@ class GuardFilterTests(unittest.TestCase):
     def test_blocked_word_matches_whole_word_or_phrase(self):
         self.assertEqual(contains_blocked_word("این کلمه ممنوع است", ["کلمه ممنوع"]), "کلمه ممنوع")
         self.assertIsNone(contains_blocked_word("کلمات ممنوعه", ["کلمه"]))
+
+    def test_link_detection_catches_bare_domains_without_matching_email_domains(self):
+        self.assertIsNotNone(LINK_RE.search("example.com"))
+        self.assertIsNotNone(LINK_RE.search("sub.example.ir/path"))
+        self.assertIsNone(LINK_RE.search("user@example.com"))
+        self.assertIsNone(LINK_RE.search("ordinary conversation"))
 
     def test_forward_detection_handles_forwarded_and_regular_messages(self):
         self.assertTrue(is_forwarded_message(SimpleNamespace(forward_date=123)))
