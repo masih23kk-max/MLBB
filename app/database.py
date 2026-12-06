@@ -19,6 +19,17 @@ def get_connection():
         connection.close()
 
 
+def _execute_schema(connection, schema):
+    """Run schema DDL inside the caller's transaction.
+
+    sqlite3.Connection.executescript() otherwise commits a pending transaction
+    before running the script. Starting the transaction in the script makes
+    schema initialization all-or-nothing; get_connection() commits on success
+    and rolls back if any statement raises.
+    """
+    connection.executescript("BEGIN IMMEDIATE;\\n" + schema)
+
+
 def initialize_database():
     """Create the shared schema, including tables added by later MVP versions."""
     schema = """
@@ -108,4 +119,4 @@ def initialize_database():
     );
     """
     with get_connection() as connection:
-        connection.executescript(schema)
+        _execute_schema(connection, schema)
