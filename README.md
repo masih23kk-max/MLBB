@@ -11,6 +11,8 @@ MLBB is a Telegram bot project with two independent bots sharing a common core:
 - GUARD group registration, welcome messages, admin-only status/toggle commands, reply-based warnings, and optional link deletion.
 - Optional anti-spam checks for repeated messages and rapid message bursts. The initial flood threshold is the seventh message within ten seconds; identical messages within thirty seconds are treated as duplicates. Admins are exempt.
 - Optional media lock for photos, videos, documents, animations, stickers, voice/audio messages, and video notes. Admins are exempt.
+- Per-group blocked-word and phrase filtering with admin commands to add, remove, and list terms.
+- Conservative ad filtering: removes messages only when a URL appears together with a known promotional phrase; it is separate from the general anti-link switch.
 - Warning history, per-group warning threshold (default 3), and manual warning cleanup.
 - Manual mute and unmute commands with validated durations from one minute to 30 days.
 - PLAYER currently has only its independent startup scaffold. Telegram Bot API polling alone does not provide live voice/video-chat streaming; that feature needs a separately designed and end-to-end tested implementation.
@@ -33,6 +35,9 @@ Both bots use the shared SQLite database configured by `DATABASE_PATH`.
 - `/antilink_on`, `/antilink_off` — enable or disable link deletion (admins only).
 - `/antispam_on`, `/antispam_off` — enable or disable anti-spam (admins only).
 - `/medialock_on`, `/medialock_off` — enable or disable media lock (admins only).
+- `/wordfilter_on`, `/wordfilter_off` — enable or disable blocked-word filtering for this group.
+- `/addword phrase`, `/delword phrase`, `/words` — manage this group's blocked words and phrases (admins only; each entry up to 60 characters).
+- `/adfilter_on`, `/adfilter_off` — enable or disable conservative advertisement filtering for this group. It looks for a link together with promotional language; use `/antilink_on` if all links should be removed.
 - Reply to a member's message with `/warn [reason]` to record a warning (admins only).
 - Reply with `/warns` to view warning history, or `/clearwarns` to clear it (admins only).
 - `/warnlimit 3` sets the group's warning threshold (allowed range: 2–10). Reaching the threshold is reported to admins; automatic muting is intentionally not enabled.
