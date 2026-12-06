@@ -48,6 +48,55 @@ class AllowedGroupTests(unittest.TestCase):
             with self.assertRaises(CancelHandler):
                 asyncio.run(middleware.on_pre_process_update(update, {}))
 
+    def test_pre_dispatch_rejects_all_message_update_variants_outside_group(self):
+        middleware = group_access.AllowedGroupMiddleware()
+        denied_chat = SimpleNamespace(id=-1009876543210)
+        allowed_chat = SimpleNamespace(id=-1001234567890)
+        variants = (
+            "message", "edited_message", "channel_post", "edited_channel_post"
+        )
+        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
+            for variant in variants:
+                with self.subTest(update_field=variant):
+                    source = SimpleNamespace(chat=denied_chat)
+                    update = SimpleNamespace(**{
+                        name: (source if name == variant else None)
+                        for name in variants
+                    }, my_chat_member=None, callback_query=None)
+                    with self.assertRaises(CancelHandler):
+                        asyncio.run(middleware.on_pre_process_update(update, {}))
+
+    def test_pre_dispatch_rejects_callback_from_another_group(self):
+        middleware = group_access.AllowedGroupMiddleware()
+        update = SimpleNamespace(
+            message=None,
+            edited_message=None,
+            channel_post=None,
+            edited_channel_post=None,
+            my_chat_member=None,
+            callback_query=SimpleNamespace(
+                message=SimpleNamespace(chat=SimpleNamespace(id=-1009876543210))
+            ),
+        )
+        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
+            with self.assertRaises(CancelHandler):
+                asyncio.run(middleware.on_pre_process_update(update, {}))
+
+    def test_pre_dispatch_allows_callback_from_authorized_group(self):
+        middleware = group_access.AllowedGroupMiddleware()
+        update = SimpleNamespace(
+            message=None,
+            edited_message=None,
+            channel_post=None,
+            edited_channel_post=None,
+            my_chat_member=None,
+            callback_query=SimpleNamespace(
+                message=SimpleNamespace(chat=SimpleNamespace(id=-1001234567890))
+            ),
+        )
+        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
+            asyncio.run(middleware.on_pre_process_update(update, {}))
+
     def test_authorized_membership_update_passes(self):
         middleware = group_access.AllowedGroupMiddleware()
         chat = SimpleNamespace(id=-1001234567890)
