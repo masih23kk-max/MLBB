@@ -1,7 +1,11 @@
 """Tests for MLBB GUARD text filters."""
 import unittest
 
-from app.guard_filters import contains_blocked_word, is_advertisement, normalize_text
+from types import SimpleNamespace
+
+from app.guard_filters import (
+    contains_blocked_word, is_advertisement, is_forwarded_message, normalize_text,
+)
 
 
 class GuardFilterTests(unittest.TestCase):
@@ -11,6 +15,11 @@ class GuardFilterTests(unittest.TestCase):
     def test_blocked_word_matches_whole_word_or_phrase(self):
         self.assertEqual(contains_blocked_word("این کلمه ممنوع است", ["کلمه ممنوع"]), "کلمه ممنوع")
         self.assertIsNone(contains_blocked_word("کلمات ممنوعه", ["کلمه"]))
+
+    def test_forward_detection_handles_forwarded_and_regular_messages(self):
+        self.assertTrue(is_forwarded_message(SimpleNamespace(forward_date=123)))
+        self.assertTrue(is_forwarded_message(SimpleNamespace(forward_sender_name="Hidden")))
+        self.assertFalse(is_forwarded_message(SimpleNamespace(forward_date=None)))
 
     def test_ad_filter_requires_link_and_promotion_term(self):
         self.assertTrue(is_advertisement("فروش ویژه https://example.com"))
