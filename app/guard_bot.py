@@ -240,6 +240,7 @@ def build_dispatcher(bot):
         ensure_group(message.chat.id, message.chat.title)
         stats = get_group_stats(message.chat.id)
         settings = {
+            "محافظت کلی": "guard_enabled",
             "ضدلینک": "antilink_enabled",
             "ضداسپم": "antispam_enabled",
             "قفل رسانه": "medialock_enabled",
