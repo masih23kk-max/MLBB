@@ -1,5 +1,6 @@
 """Persistent, isolated playback queue operations for MLBB PLAYER."""
 from app.database import get_connection
+from app.media_source import validate_media_source
 
 
 def _validate_item(chat_id, requested_by, media_type, source, title):
@@ -9,8 +10,7 @@ def _validate_item(chat_id, requested_by, media_type, source, title):
         raise ValueError("requested_by must be an integer")
     if media_type not in ("audio", "video"):
         raise ValueError("media_type must be audio or video")
-    if not isinstance(source, str) or not source.strip() or len(source) > 2048:
-        raise ValueError("source must contain 1 to 2048 characters")
+    validate_media_source(source)
     if not isinstance(title, str) or not title.strip() or len(title) > 256:
         raise ValueError("title must contain 1 to 256 characters")
 
