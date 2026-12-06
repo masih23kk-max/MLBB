@@ -21,3 +21,11 @@ DATABASE_PATH = _resolve_database_path(
     os.getenv("DATABASE_PATH", "data/mlbb.sqlite3")
 )
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
+
+# Optional MTProto credentials for the separate live-call service.
+# Keep these values in the local .env file only.
+PLAYER_API_ID = os.getenv("PLAYER_API_ID", "").strip()
+PLAYER_API_HASH = os.getenv("PLAYER_API_HASH", "").strip()
+PLAYER_SESSION_PATH = _resolve_database_path(
+    os.getenv("PLAYER_SESSION_PATH", "data/mlbb_player")
+)
