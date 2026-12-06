@@ -27,35 +27,39 @@ class PlayerStorageTests(unittest.TestCase):
         self.temp_dir.cleanup()
 
     def test_queue_is_isolated_between_groups(self):
-        player_storage.enqueue(-1001, 10, "audio", "file-a", "Song A")
-        player_storage.enqueue(-1002, 20, "video", "file-b", "Video B")
+        player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/a.mp3", "Song A")
+        player_storage.enqueue(-1002, 20, "video", "https://media.example.test/b.mp3", "Video B")
         self.assertEqual([x["title"] for x in player_storage.get_queue(-1001)], ["Song A"])
         self.assertEqual([x["title"] for x in player_storage.get_queue(-1002)], ["Video B"])
 
     def test_pop_next_removes_only_first_item(self):
-        player_storage.enqueue(-1001, 10, "audio", "file-a", "First")
-        player_storage.enqueue(-1001, 10, "audio", "file-b", "Second")
+        player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/a.mp3", "First")
+        player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/b.mp3", "Second")
         self.assertEqual(player_storage.pop_next(-1001)["title"], "First")
         self.assertEqual([x["title"] for x in player_storage.get_queue(-1001)], ["Second"])
 
     def test_clear_queue_does_not_touch_other_groups(self):
-        player_storage.enqueue(-1001, 10, "audio", "file-a", "One")
-        player_storage.enqueue(-1002, 20, "audio", "file-b", "Two")
+        player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/a.mp3", "One")
+        player_storage.enqueue(-1002, 20, "audio", "https://media.example.test/b.mp3", "Two")
         self.assertEqual(player_storage.clear_queue(-1001), 1)
         self.assertEqual(player_storage.get_queue(-1001), [])
         self.assertEqual(len(player_storage.get_queue(-1002)), 1)
 
+    def test_non_http_media_source_is_rejected(self):
+        with self.assertRaises(ValueError):
+            player_storage.enqueue(-1001, 10, "audio", "file:///etc/passwd", "Bad")
+
     def test_invalid_media_type_is_rejected(self):
         with self.assertRaises(ValueError):
-            player_storage.enqueue(-1001, 10, "document", "file-a", "Bad")
+            player_storage.enqueue(-1001, 10, "document", "https://media.example.test/a.mp3", "Bad")
 
     def test_unknown_group_is_rejected(self):
         with self.assertRaises(ValueError):
-            player_storage.enqueue(-9999, 10, "audio", "file-a", "Bad")
+            player_storage.enqueue(-9999, 10, "audio", "https://media.example.test/a.mp3", "Bad")
 
     def test_start_next_sets_current_track_per_group(self):
-        player_storage.enqueue(-1001, 10, "audio", "file-a", "Song A")
-        player_storage.enqueue(-1002, 20, "video", "file-b", "Video B")
+        player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/a.mp3", "Song A")
+        player_storage.enqueue(-1002, 20, "video", "https://media.example.test/b.mp3", "Video B")
         self.assertEqual(player_storage.start_next(-1001)["title"], "Song A")
         state = player_storage.get_playback_state(-1001)
         self.assertEqual(state["status"], "playing")
@@ -63,15 +67,15 @@ class PlayerStorageTests(unittest.TestCase):
         self.assertEqual(player_storage.get_playback_state(-1002)["status"], "idle")
 
     def test_start_next_will_not_replace_active_track(self):
-        player_storage.enqueue(-1001, 10, "audio", "file-a", "First")
-        player_storage.enqueue(-1001, 10, "audio", "file-b", "Second")
+        player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/a.mp3", "First")
+        player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/b.mp3", "Second")
         self.assertEqual(player_storage.start_next(-1001)["title"], "First")
         self.assertIsNone(player_storage.start_next(-1001))
         self.assertEqual(player_storage.get_playback_state(-1001)["title"], "First")
         self.assertEqual([x["title"] for x in player_storage.get_queue(-1001)], ["Second"])
 
     def test_pause_resume_and_stop_transitions(self):
-        player_storage.enqueue(-1001, 10, "audio", "file-a", "Song")
+        player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/a.mp3", "Song")
         player_storage.start_next(-1001)
         self.assertTrue(player_storage.pause_playback(-1001))
         self.assertEqual(player_storage.get_playback_state(-1001)["status"], "paused")
@@ -88,8 +92,8 @@ class PlayerStorageTests(unittest.TestCase):
         self.assertFalse(player_storage.stop_playback(-1001))
 
     def test_skip_current_promotes_next_item_atomically(self):
-        player_storage.enqueue(-1001, 10, "audio", "file-a", "First")
-        player_storage.enqueue(-1001, 10, "audio", "file-b", "Second")
+        player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/a.mp3", "First")
+        player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/b.mp3", "Second")
         self.assertEqual(player_storage.start_next(-1001)["title"], "First")
         self.assertEqual(player_storage.skip_current(-1001)["title"], "Second")
         state = player_storage.get_playback_state(-1001)
@@ -98,13 +102,13 @@ class PlayerStorageTests(unittest.TestCase):
         self.assertEqual(player_storage.get_queue(-1001), [])
 
     def test_skip_current_on_empty_queue_clears_current_state(self):
-        player_storage.enqueue(-1001, 10, "audio", "file-a", "First")
+        player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/a.mp3", "First")
         player_storage.start_next(-1001)
         self.assertIsNone(player_storage.skip_current(-1001))
         self.assertEqual(player_storage.get_playback_state(-1001)["status"], "idle")
 
     def test_get_all_playback_states_returns_group_states(self):
-        player_storage.enqueue(-1001, 10, "audio", "file-a", "Song A")
+        player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/a.mp3", "Song A")
         player_storage.start_next(-1001)
         states = player_storage.get_all_playback_states()
         self.assertEqual(len(states), 1)
@@ -112,23 +116,23 @@ class PlayerStorageTests(unittest.TestCase):
         self.assertEqual(states[0]["status"], "playing")
 
     def test_advance_after_end_promotes_next_item(self):
-        player_storage.enqueue(-1001, 10, "audio", "file-a", "First")
-        player_storage.enqueue(-1001, 10, "audio", "file-b", "Second")
+        player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/a.mp3", "First")
+        player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/b.mp3", "Second")
         first = player_storage.start_next(-1001)
         next_item = player_storage.advance_after_end(-1001, first["id"])
         self.assertEqual(next_item["title"], "Second")
         self.assertEqual(player_storage.get_playback_state(-1001)["title"], "Second")
 
     def test_advance_after_end_ignores_stale_stream_event(self):
-        player_storage.enqueue(-1001, 10, "audio", "file-a", "First")
-        player_storage.enqueue(-1001, 10, "audio", "file-b", "Second")
+        player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/a.mp3", "First")
+        player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/b.mp3", "Second")
         first = player_storage.start_next(-1001)
         player_storage.skip_current(-1001)
         self.assertFalse(player_storage.advance_after_end(-1001, first["id"]))
         self.assertEqual(player_storage.get_playback_state(-1001)["title"], "Second")
 
     def test_advance_after_end_sets_idle_when_queue_is_empty(self):
-        first = player_storage.enqueue(-1001, 10, "audio", "file-a", "Only")
+        first = player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/a.mp3", "Only")
         current = player_storage.start_next(-1001)
         self.assertEqual(current["id"], first)
         self.assertIsNone(player_storage.advance_after_end(-1001, current["id"]))
