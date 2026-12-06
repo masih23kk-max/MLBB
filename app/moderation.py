@@ -49,10 +49,13 @@ def build_unmute_permissions(default_permissions):
         "can_send_other_messages",
         "can_add_web_page_previews",
     )
-    result = {
-        field: bool(getattr(default_permissions, field, False))
+    base_values = {
+        field: getattr(default_permissions, field, None)
         for field in fields
     }
+    if any(value is None for value in base_values.values()):
+        return None
+    result = {field: bool(value) for field, value in base_values.items()}
 
     granular_media_fields = (
         "can_send_audios",
@@ -67,10 +70,13 @@ def build_unmute_permissions(default_permissions):
         for field in granular_media_fields
     }
     if any(value is not None for value in granular_values.values()):
+        # A partial modern permission object is unsafe: omitted fields must
+        # never be guessed as allowed or silently dropped during unmute.
+        if any(value is None for value in granular_values.values()):
+            return None
         result.update({
             field: bool(value)
             for field, value in granular_values.items()
-            if value is not None
         })
     else:
         legacy_media = getattr(default_permissions, "can_send_media_messages", None)
