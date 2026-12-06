@@ -8,11 +8,13 @@ import logging
 from pathlib import Path
 
 from app.config import (
+    ALLOWED_GROUP_ID,
     PLAYER_API_HASH,
     PLAYER_API_ID,
     PLAYER_SESSION_PATH,
 )
 from app.player_engine import PlayerEngineUnavailable
+from app.database import initialize_database
 from app.player_controller import PlayerController, register_stream_end_handler
 
 
@@ -108,6 +110,11 @@ async def run_service(client, calls, wait_fn=None, controller=None):
 
 
 async def async_main():
+    if ALLOWED_GROUP_ID is None:
+        raise RuntimeError(
+            "ALLOWED_GROUP_ID must be configured before starting MLBB PLAYER service"
+        )
+    initialize_database()
     client, calls = build_runtime(
         PLAYER_API_ID, PLAYER_API_HASH, PLAYER_SESSION_PATH
     )
