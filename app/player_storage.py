@@ -6,7 +6,8 @@ from app.media_source import validate_media_source
 
 def _validate_chat_id(chat_id):
     """Reject every chat except the one private group configured for MLBB."""
-    _validate_chat_id(chat_id)
+    if isinstance(chat_id, bool) or not isinstance(chat_id, int):
+        raise ValueError("chat_id must be an integer")
     if ALLOWED_GROUP_ID is None or chat_id != ALLOWED_GROUP_ID:
         raise ValueError("MLBB is restricted to its configured private group")
 
