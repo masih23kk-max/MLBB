@@ -34,10 +34,21 @@ def contains_blocked_word(message, blocked_words):
     return None
 
 
-def is_advertisement(message):
-    """Conservative heuristic: a link plus a promotional phrase."""
+def contains_link(message, entities=None):
+    """Detect visible URLs and Telegram text links with hidden destinations."""
+    if LINK_RE.search(message or ""):
+        return True
+    return any(
+        getattr(entity, "type", None) == "text_link"
+        and bool(getattr(entity, "url", None))
+        for entity in (entities or [])
+    )
+
+
+def is_advertisement(message, entities=None):
+    """Conservative heuristic: a visible/hidden link plus a promotion phrase."""
     text = message or ""
-    if not LINK_RE.search(text):
+    if not contains_link(text, entities):
         return False
     normalized = " " + normalize_text(text) + " "
     return any(
