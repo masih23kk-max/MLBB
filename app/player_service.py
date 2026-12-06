@@ -58,13 +58,11 @@ def build_runtime(api_id, api_hash, session_path, telegram_client_cls=None,
 async def run_service(client, calls, wait_fn=None, controller=None):
     """Start clients and the queue controller, then cleanly shut them down."""
     client_started = False
-    calls_started = False
     controller_task = None
     try:
         await client.start()
         client_started = True
         await calls.start()
-        calls_started = True
         logger.info("MLBB PLAYER live-call service started")
         if controller is not None:
             controller_task = asyncio.create_task(controller.run())
