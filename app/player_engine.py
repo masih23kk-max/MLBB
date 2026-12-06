@@ -5,6 +5,7 @@ and session strings must remain local and must never be committed.
 """
 
 from app.media_source import validate_media_source
+from app.group_access import is_allowed_group
 
 
 class PlayerEngineUnavailable(RuntimeError):
@@ -46,5 +47,7 @@ async def play_source(engine, chat_id, source):
         raise ValueError("engine is required")
     if isinstance(chat_id, bool) or not isinstance(chat_id, int):
         raise ValueError("chat_id must be an integer")
+    if not is_allowed_group(chat_id):
+        raise ValueError("chat_id is not the configured MLBB group")
     source = validate_media_source(source)
     return await engine.play(chat_id, source)
