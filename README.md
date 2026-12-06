@@ -7,9 +7,9 @@ MLBB is a Telegram bot project with two independent bots sharing a common core:
 
 ## Current implementation
 
-- Shared SQLite schema and per-group persistent settings.
+- Shared SQLite schema and per-group persistent settings, including a configurable warning threshold (default: 3).
 - GUARD group registration, welcome messages, admin-only status/toggle commands, reply-based warnings, and optional link deletion.
-- Optional anti-spam checks for repeated messages and rapid message bursts. The initial threshold is six messages in ten seconds; identical messages within thirty seconds are treated as duplicates. Admins are exempt.
+- Optional anti-spam checks for repeated messages and rapid message bursts. The initial flood threshold is the seventh message within ten seconds; identical messages within thirty seconds are treated as duplicates. Admins are exempt.
 - Optional media lock for photos, videos, documents, animations, stickers, voice/audio messages, and video notes. Admins are exempt.
 - Anti-link, anti-spam, and media lock are disabled by default and can be configured independently in each group.
 - Moderation is an early MVP, not a complete anti-spam/security product. Test it in a private group before using it in a live community.
@@ -32,7 +32,7 @@ Both bots use the shared SQLite database configured by `DATABASE_PATH`.
 - `/antilink_on`, `/antilink_off` — enable or disable link deletion (admins only).
 - `/antispam_on`, `/antispam_off` — enable or disable anti-spam (admins only).
 - `/medialock_on`, `/medialock_off` — enable or disable media lock (admins only).
-- Reply to a member's message with `/warn [reason]` to record a warning (admins only).
+- Reply to a member's message with `/warn [reason]` to record a warning (admins only).\n- Reply with `/warns` to view warning history, or `/clearwarns` to clear it (admins only).\n- `/warnlimit 3` sets the group's warning threshold (allowed range: 2–10). Reaching the threshold is reported to admins; automatic muting is intentionally not enabled yet.
 
 The bot must be an administrator with permission to delete messages for deletion features to work. Group admins are exempt from automated deletion.
 
