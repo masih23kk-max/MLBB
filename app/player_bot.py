@@ -10,7 +10,7 @@ from aiogram import Bot, Dispatcher, executor, types
 from aiogram.utils.exceptions import TelegramAPIError
 
 from app.config import ALLOWED_GROUP_ID, LOG_LEVEL, PLAYER_BOT_TOKEN
-from app.group_access import AllowedGroupMiddleware
+from app.group_access import AllowedGroupMiddleware, is_allowed_group
 from app.database import initialize_database
 from app.guard_storage import ensure_group
 from app import player_storage
@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 
 async def is_group_admin(message):
     if (not message.chat
+            or not is_allowed_group(message.chat.id)
             or message.chat.type not in ("group", "supergroup")
             or not message.from_user):
         return False
@@ -35,6 +36,8 @@ async def is_group_admin(message):
 
 
 async def require_group_admin(message):
+    if not message.chat or not is_allowed_group(message.chat.id):
+        return False
     if message.chat.type not in ("group", "supergroup"):
         await message.reply("این دستور فقط داخل گروه قابل استفاده است.")
         return False
@@ -68,6 +71,8 @@ def build_dispatcher(bot):
 
     @dispatcher.message_handler(commands=["add"])
     async def add_to_queue(message: types.Message):
+        if not is_allowed_group(message.chat.id):
+            return
         if message.chat.type not in ("group", "supergroup"):
             await message.reply("افزودن به صف فقط داخل گروه امکان‌پذیر است.")
             return
@@ -98,6 +103,8 @@ def build_dispatcher(bot):
 
     @dispatcher.message_handler(commands=["queue"])
     async def show_queue(message: types.Message):
+        if not is_allowed_group(message.chat.id):
+            return
         if message.chat.type not in ("group", "supergroup"):
             await message.reply("صف پخش فقط داخل گروه نمایش داده می‌شود.")
             return
@@ -181,6 +188,8 @@ def build_dispatcher(bot):
 
     @dispatcher.message_handler(commands=["now"])
     async def show_current_item(message: types.Message):
+        if not is_allowed_group(message.chat.id):
+            return
         if message.chat.type not in ("group", "supergroup"):
             await message.reply("وضعیت پخش فقط داخل گروه نمایش داده می‌شود.")
             return
