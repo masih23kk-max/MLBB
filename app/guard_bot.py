@@ -722,7 +722,12 @@ def build_dispatcher(bot):
                 return
             if antispam_enabled:
                 actor_id = get_moderation_actor_id(message)
-                result = record_message(message.chat.id, actor_id, caption)
+                # Include the media identity so equal captions on different
+                # photos/files are not mistaken for duplicate messages.
+                fingerprint = "{} {}".format(
+                    get_media_fingerprint(message), caption
+                )
+                result = record_message(message.chat.id, actor_id, fingerprint)
                 if result:
                     await safe_delete(message, "delete_" + result, result)
                     return
