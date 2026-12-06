@@ -46,7 +46,7 @@ Both bots use the shared SQLite database configured by `DATABASE_PATH`.
 - Reply with `/warns` to view warning history, or `/clearwarns` to clear it (admins only).
 - `/warnlimit 3` sets the group's warning threshold (allowed range: 2–10). Reaching the threshold is reported to admins; automatic muting is intentionally not enabled.
 - Reply to a member with `/mute 10m` to restrict sending for 1 minute to 30 days. Combined values such as `1h30m` are supported.
-- Reply with `/unmute` to restore standard message permissions.
+- Reply with `/unmute` to restore the group's current default member permissions. If Telegram does not return those defaults, the bot refuses to unmute rather than granting unrestricted access. This restores group defaults; it does not preserve a separate custom restriction that the member had before being muted.
 - Reply to a member's message with `/ban` to permanently ban them, or reply to an old message from a banned member with `/unban` to allow them to rejoin. Unban does not add the user automatically; they must use a group invite link.
 
 Only group admins can use moderation commands. The bot must have Telegram's **Restrict members** permission for mute/unmute/ban/unban and **Delete messages** permission for deletion features. Bots and group admins cannot be muted. Successful moderation actions are recorded in the group moderation log.
