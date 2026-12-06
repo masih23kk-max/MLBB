@@ -41,6 +41,10 @@ class PlayerEngineTests(unittest.IsolatedAsyncioTestCase):
             -100123, "https://example.test/audio.mp3"
         )
 
+    async def test_play_source_rejects_local_network_urls(self):
+        with self.assertRaises(ValueError):
+            await play_source(Mock(), -1001, "http://127.0.0.1/private")
+
     async def test_play_source_rejects_invalid_input(self):
         with self.assertRaises(ValueError):
             await play_source(Mock(), "not-an-id", "source")
