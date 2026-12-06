@@ -652,6 +652,9 @@ def build_dispatcher(bot):
         forward_lock = get_setting(message.chat.id, "forwardlock_enabled", "0") == "1"
         media_lock = get_setting(message.chat.id, "medialock_enabled", "0") == "1"
         caption = message.caption or ""
+        antispam_enabled = get_setting(
+            message.chat.id, "antispam_enabled", "0"
+        ) == "1"
         caption_filters = caption and any(
             get_setting(message.chat.id, key, "0") == "1"
             for key in (
@@ -659,7 +662,8 @@ def build_dispatcher(bot):
                 "antilink_enabled", "antispam_enabled",
             )
         )
-        if not forward_lock and not media_lock and not caption_filters:
+        # Anti-spam also covers media messages without captions.
+        if not forward_lock and not media_lock and not caption_filters and not antispam_enabled:
             return
         # Group administrators are exempt from every moderation filter,
         # including caption checks and the forwarded-message lock.
@@ -699,12 +703,19 @@ def build_dispatcher(bot):
                     message, "delete_link", "link detected in media caption"
                 )
                 return
-            if get_setting(message.chat.id, "antispam_enabled", "0") == "1":
+            if antispam_enabled:
                 actor_id = get_moderation_actor_id(message)
                 result = record_message(message.chat.id, actor_id, caption)
                 if result:
                     await safe_delete(message, "delete_" + result, result)
                     return
+        elif antispam_enabled:
+            # Use a stable marker so repeated uncaptained media is detected.
+            actor_id = get_moderation_actor_id(message)
+            result = record_message(message.chat.id, actor_id, "[media]")
+            if result:
+                await safe_delete(message, "delete_" + result, result)
+                return
 
         if media_lock:
             await safe_delete(message, "delete_media", "media lock enabled")
