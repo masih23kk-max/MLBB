@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from aiogram import Bot, Dispatcher, executor, types
 from aiogram.utils.exceptions import BadRequest, TelegramAPIError
 
-from app.config import ALLOWED_GROUP_ID, GUARD_BOT_TOKEN, LOG_LEVEL
+from app.config import ALLOWED_GROUP_IDS, GUARD_BOT_TOKEN, LOG_LEVEL
 from app.group_access import AllowedGroupMiddleware, is_allowed_group
 from app.database import initialize_database
 from app.moderation import build_unmute_permissions, parse_duration
@@ -904,8 +904,8 @@ def build_dispatcher(bot):
 def main():
     if not GUARD_BOT_TOKEN:
         raise SystemExit("GUARD_BOT_TOKEN is missing. Configure it in your local .env file.")
-    if ALLOWED_GROUP_ID is None:
-        raise SystemExit("ALLOWED_GROUP_ID is missing. Set your private group's numeric ID in .env.")
+    if not ALLOWED_GROUP_IDS:
+        raise SystemExit("ALLOWED_GROUP_IDS is missing. Set one or more authorized group IDs in .env.")
     initialize_database()
     bot = Bot(token=GUARD_BOT_TOKEN)
     dispatcher = build_dispatcher(bot)
