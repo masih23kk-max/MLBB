@@ -9,7 +9,7 @@ import sqlite3
 from aiogram import Bot, Dispatcher, executor, types
 from aiogram.utils.exceptions import TelegramAPIError
 
-from app.config import ALLOWED_GROUP_ID, LOG_LEVEL, PLAYER_BOT_TOKEN
+from app.config import ALLOWED_GROUP_IDS, LOG_LEVEL, PLAYER_BOT_TOKEN
 from app.group_access import AllowedGroupMiddleware, is_allowed_group
 from app.database import initialize_database
 from app.guard_storage import ensure_group
@@ -307,8 +307,8 @@ def build_dispatcher(bot):
 def main():
     if not PLAYER_BOT_TOKEN:
         raise SystemExit("PLAYER_BOT_TOKEN is missing. Configure it in your local .env file.")
-    if ALLOWED_GROUP_ID is None:
-        raise SystemExit("ALLOWED_GROUP_ID is missing. Set your private group's numeric ID in .env.")
+    if not ALLOWED_GROUP_IDS:
+        raise SystemExit("ALLOWED_GROUP_IDS is missing. Set one or more authorized group IDs in .env.")
     initialize_database()
     bot = Bot(token=PLAYER_BOT_TOKEN)
     dispatcher = build_dispatcher(bot)
