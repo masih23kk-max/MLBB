@@ -8,7 +8,7 @@ import logging
 from pathlib import Path
 
 from app.config import (
-    ALLOWED_GROUP_ID,
+    ALLOWED_GROUP_IDS,
     PLAYER_API_HASH,
     PLAYER_API_ID,
     PLAYER_SESSION_PATH,
@@ -110,9 +110,9 @@ async def run_service(client, calls, wait_fn=None, controller=None):
 
 
 async def async_main():
-    if ALLOWED_GROUP_ID is None:
+    if not ALLOWED_GROUP_IDS:
         raise RuntimeError(
-            "ALLOWED_GROUP_ID must be configured before starting MLBB PLAYER service"
+            "ALLOWED_GROUP_IDS must be configured before starting MLBB PLAYER service"
         )
     initialize_database()
     client, calls = build_runtime(
