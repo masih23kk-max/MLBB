@@ -9,7 +9,7 @@ def _validate_chat_id(chat_id):
     """Reject every chat except the one private group configured for MLBB."""
     if isinstance(chat_id, bool) or not isinstance(chat_id, int):
         raise ValueError("chat_id must be an integer")
-    if not is_allowed_group(chat_id) and not (
+    if chat_id not in ALLOWED_GROUP_IDS and not is_allowed_group(chat_id) and not (
         ALLOWED_GROUP_ID is not None and chat_id == ALLOWED_GROUP_ID
     ):
         raise ValueError("chat_id is not in the configured MLBB group allowlist")
