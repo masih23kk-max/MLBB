@@ -1,6 +1,7 @@
 """Persistent, isolated playback queue operations for MLBB PLAYER."""
 from app.database import get_connection
-from app.config import ALLOWED_GROUP_ID
+from app.config import ALLOWED_GROUP_ID, ALLOWED_GROUP_IDS
+from app.group_access import is_allowed_group
 from app.media_source import validate_media_source
 
 
@@ -8,8 +9,10 @@ def _validate_chat_id(chat_id):
     """Reject every chat except the one private group configured for MLBB."""
     if isinstance(chat_id, bool) or not isinstance(chat_id, int):
         raise ValueError("chat_id must be an integer")
-    if ALLOWED_GROUP_ID is None or chat_id != ALLOWED_GROUP_ID:
-        raise ValueError("MLBB is restricted to its configured private group")
+    if not is_allowed_group(chat_id) and not (
+        ALLOWED_GROUP_ID is not None and chat_id == ALLOWED_GROUP_ID
+    ):
+        raise ValueError("chat_id is not in the configured MLBB group allowlist")
 
 
 def _validate_item(chat_id, requested_by, media_type, source, title):
@@ -220,9 +223,13 @@ def skip_current(chat_id):
 
 
 def get_all_playback_states():
-    """Return playback state for the one configured private group only."""
-    if ALLOWED_GROUP_ID is None:
+    """Return playback states for all configured groups, never unlisted groups."""
+    allowed_ids = set(ALLOWED_GROUP_IDS)
+    if ALLOWED_GROUP_ID is not None:
+        allowed_ids.add(ALLOWED_GROUP_ID)
+    if not allowed_ids:
         return []
+    placeholders = ",".join("?" for _ in allowed_ids)
     with get_connection() as connection:
         rows = connection.execute(
             """SELECT s.chat_id, s.status, s.item_id, s.requested_by,
@@ -230,9 +237,9 @@ def get_all_playback_states():
                       COALESCE(v.volume, 100) AS volume
                FROM playback_state AS s
                LEFT JOIN playback_volume AS v ON v.chat_id = s.chat_id
-               WHERE s.chat_id = ?
-               ORDER BY s.chat_id""",
-            (ALLOWED_GROUP_ID,),
+               WHERE s.chat_id IN ({})
+               ORDER BY s.chat_id""".format(placeholders),
+            tuple(sorted(allowed_ids)),
         ).fetchall()
         return [dict(row) for row in rows]
 
