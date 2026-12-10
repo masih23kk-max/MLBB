@@ -25,6 +25,11 @@ class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
         )
         self.group_access_patcher.start()
         self.addCleanup(self.group_access_patcher.stop)
+        self.group_ids_patcher = patch.object(
+            group_access, "ALLOWED_GROUP_IDS", frozenset()
+        )
+        self.group_ids_patcher.start()
+        self.addCleanup(self.group_ids_patcher.stop)
         self.calls = Mock()
         self.calls.play = AsyncMock()
         self.calls.pause = AsyncMock()
