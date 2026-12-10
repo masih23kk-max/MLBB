@@ -3,7 +3,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-from app.config import _read_allowed_group_id
+from app.config import _read_allowed_group_id, _read_allowed_group_ids
 
 
 class AllowedGroupConfigTests(unittest.TestCase):
@@ -35,6 +35,40 @@ class AllowedGroupConfigTests(unittest.TestCase):
                 ):
                     with self.assertRaisesRegex(RuntimeError, "negative Telegram group ID"):
                         _read_allowed_group_id()
+    
+    def test_multiple_negative_group_ids_are_accepted(self):
+        with patch.dict(
+            os.environ,
+            {"ALLOWED_GROUP_IDS": " -1001234567890, -1009876543210 "},
+            clear=True,
+        ):
+            self.assertEqual(
+                _read_allowed_group_ids(),
+                frozenset({-1001234567890, -1009876543210}),
+            )
+
+    def test_plural_allowlist_takes_precedence_over_legacy_setting(self):
+        with patch.dict(
+            os.environ,
+            {
+                "ALLOWED_GROUP_IDS": "-1001234567890,-1009876543210",
+                "ALLOWED_GROUP_ID": "-1005555555555",
+            },
+            clear=True,
+        ):
+            self.assertEqual(
+                _read_allowed_group_ids(),
+                frozenset({-1001234567890, -1009876543210}),
+            )
+
+    def test_invalid_multi_group_allowlist_is_rejected(self):
+        for value in ("-100123,abc", "-100123,", "123,-100456"):
+            with self.subTest(value=value):
+                with patch.dict(
+                    os.environ, {"ALLOWED_GROUP_IDS": value}, clear=True
+                ):
+                    with self.assertRaises(RuntimeError):
+                        _read_allowed_group_ids()
 
 
 if __name__ == "__main__":
