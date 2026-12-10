@@ -13,7 +13,9 @@ class PlayerStorageTests(unittest.TestCase):
         self.original_path = database.DATABASE_PATH
         database.DATABASE_PATH = Path(self.temp_dir.name) / "player.sqlite3"
         database.initialize_database()
-        self.group_id_patcher = patch.object(player_storage, "ALLOWED_GROUP_ID", -1001)
+        self.group_id_patcher = patch.object(
+            player_storage, "ALLOWED_GROUP_IDS", frozenset({-1001})
+        )
         self.group_id_patcher.start()
         with database.get_connection() as connection:
             connection.execute(
@@ -88,7 +90,7 @@ class PlayerStorageTests(unittest.TestCase):
                     operation()
 
     def test_storage_denies_all_groups_when_allowlist_is_unset(self):
-        with patch.object(player_storage, "ALLOWED_GROUP_ID", None):
+        with patch.object(player_storage, "ALLOWED_GROUP_IDS", frozenset()):
             with self.assertRaises(ValueError):
                 player_storage.get_queue(-1001)
             with self.assertRaises(ValueError):
