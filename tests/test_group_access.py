@@ -20,7 +20,9 @@ class AllowedGroupTests(unittest.TestCase):
             self.assertFalse(group_access.is_allowed_group(1234567890))
 
     def test_missing_group_id_denies_every_group(self):
-        with patch.object(group_access, "ALLOWED_GROUP_ID", None):
+        with patch.object(group_access, "ALLOWED_GROUP_ID", None), patch.object(
+            group_access, "ALLOWED_GROUP_IDS", frozenset()
+        ):
             self.assertFalse(group_access.is_allowed_group(-1001234567890))
             self.assertFalse(group_access.is_allowed_group(-1009876543210))
 
@@ -153,6 +155,8 @@ class AllowedGroupTests(unittest.TestCase):
 
     def test_unlisted_group_is_rejected_with_multi_group_allowlist(self):
         with patch.object(
+            group_access, "ALLOWED_GROUP_ID", None
+        ), patch.object(
             group_access, "ALLOWED_GROUP_IDS",
             frozenset({-1001234567890, -1009876543210})
         ):
