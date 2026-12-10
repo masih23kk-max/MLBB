@@ -34,7 +34,9 @@ class PlayerEngineTests(unittest.IsolatedAsyncioTestCase):
     async def test_play_source_awaits_library_after_validation(self):
         engine = Mock()
         engine.play = AsyncMock(return_value="playing")
-        with patch.object(group_access, "ALLOWED_GROUP_ID", -100123):
+        with patch.object(group_access, "ALLOWED_GROUP_ID", -100123), patch.object(
+            group_access, "ALLOWED_GROUP_IDS", frozenset()
+        ):
             result = await play_source(
                 engine, -100123, "  https://example.test/audio.mp3  "
             )
@@ -74,12 +76,16 @@ class PlayerEngineTests(unittest.IsolatedAsyncioTestCase):
         engine.play.assert_not_awaited()
 
     async def test_play_source_rejects_local_network_urls(self):
-        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001):
+        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001), patch.object(
+            group_access, "ALLOWED_GROUP_IDS", frozenset()
+        ):
             with self.assertRaisesRegex(ValueError, "private or local"):
                 await play_source(Mock(), -1001, "http://127.0.0.1/private")
 
     async def test_play_source_rejects_invalid_chat_id(self):
-        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001):
+        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001), patch.object(
+            group_access, "ALLOWED_GROUP_IDS", frozenset()
+        ):
             with self.assertRaisesRegex(ValueError, "chat_id must be an integer"):
                 await play_source(Mock(), "not-an-id", "https://example.test/audio.mp3")
 
