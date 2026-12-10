@@ -12,7 +12,9 @@ from app import group_access
 
 class AllowedGroupTests(unittest.TestCase):
     def test_only_the_configured_group_is_allowed(self):
-        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
+        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890), patch.object(
+            group_access, "ALLOWED_GROUP_IDS", frozenset()
+        ):
             self.assertTrue(group_access.is_allowed_group(-1001234567890))
             self.assertFalse(group_access.is_allowed_group(-1009876543210))
             self.assertFalse(group_access.is_allowed_group(1234567890))
@@ -26,14 +28,18 @@ class AllowedGroupTests(unittest.TestCase):
     def test_message_middleware_cancels_updates_from_other_groups(self):
         middleware = group_access.AllowedGroupMiddleware()
         message = SimpleNamespace(chat=SimpleNamespace(id=-1009876543210, type="supergroup"))
-        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
+        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890), patch.object(
+            group_access, "ALLOWED_GROUP_IDS", frozenset()
+        ):
             with self.assertRaises(CancelHandler):
                 asyncio.run(middleware.on_process_message(message, {}))
 
     def test_message_middleware_allows_only_the_configured_group(self):
         middleware = group_access.AllowedGroupMiddleware()
         message = SimpleNamespace(chat=SimpleNamespace(id=-1001234567890, type="supergroup"))
-        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
+        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890), patch.object(
+            group_access, "ALLOWED_GROUP_IDS", frozenset()
+        ):
             asyncio.run(middleware.on_process_message(message, {}))
 
     def test_membership_update_is_cancelled_before_handler_dispatch(self):
@@ -45,7 +51,9 @@ class AllowedGroupTests(unittest.TestCase):
             my_chat_member=SimpleNamespace(chat=chat),
             callback_query=None,
         )
-        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
+        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890), patch.object(
+            group_access, "ALLOWED_GROUP_IDS", frozenset()
+        ):
             with self.assertRaises(CancelHandler):
                 asyncio.run(middleware.on_pre_process_update(update, {}))
 
@@ -55,7 +63,9 @@ class AllowedGroupTests(unittest.TestCase):
         variants = (
             "message", "edited_message", "channel_post", "edited_channel_post"
         )
-        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
+        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890), patch.object(
+            group_access, "ALLOWED_GROUP_IDS", frozenset()
+        ):
             for variant in variants:
                 with self.subTest(update_field=variant):
                     source = SimpleNamespace(chat=denied_chat)
@@ -78,7 +88,9 @@ class AllowedGroupTests(unittest.TestCase):
                 message=SimpleNamespace(chat=SimpleNamespace(id=-1009876543210, type="supergroup"))
             ),
         )
-        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
+        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890), patch.object(
+            group_access, "ALLOWED_GROUP_IDS", frozenset()
+        ):
             with self.assertRaises(CancelHandler):
                 asyncio.run(middleware.on_pre_process_update(update, {}))
 
@@ -94,7 +106,9 @@ class AllowedGroupTests(unittest.TestCase):
                 message=SimpleNamespace(chat=SimpleNamespace(id=-1001234567890, type="supergroup"))
             ),
         )
-        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
+        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890), patch.object(
+            group_access, "ALLOWED_GROUP_IDS", frozenset()
+        ):
             asyncio.run(middleware.on_pre_process_update(update, {}))
 
     def test_dispatcher_update_pipeline_runs_group_middleware_before_handlers(self):
@@ -111,7 +125,9 @@ class AllowedGroupTests(unittest.TestCase):
             my_chat_member=None,
             callback_query=None,
         )
-        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
+        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890), patch.object(
+            group_access, "ALLOWED_GROUP_IDS", frozenset()
+        ):
             with self.assertRaises(CancelHandler):
                 asyncio.run(dispatcher.updates_handler.notify(update))
 
@@ -155,7 +171,9 @@ class AllowedGroupTests(unittest.TestCase):
             my_chat_member=None,
             callback_query=None,
         )
-        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
+        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890), patch.object(
+            group_access, "ALLOWED_GROUP_IDS", frozenset()
+        ):
             with self.assertRaises(CancelHandler):
                 asyncio.run(middleware.on_pre_process_update(update, {}))
 
@@ -164,7 +182,9 @@ class AllowedGroupTests(unittest.TestCase):
         message = SimpleNamespace(
             chat=SimpleNamespace(id=-1001234567890, type="private")
         )
-        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
+        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890), patch.object(
+            group_access, "ALLOWED_GROUP_IDS", frozenset()
+        ):
             with self.assertRaises(CancelHandler):
                 asyncio.run(middleware.on_process_message(message, {}))
 
@@ -179,7 +199,9 @@ class AllowedGroupTests(unittest.TestCase):
             callback_query=None,
             inline_query=SimpleNamespace(query="hello"),
         )
-        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
+        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890), patch.object(
+            group_access, "ALLOWED_GROUP_IDS", frozenset()
+        ):
             with self.assertRaises(CancelHandler):
                 asyncio.run(middleware.on_pre_process_update(update, {}))
 
@@ -195,7 +217,9 @@ class AllowedGroupTests(unittest.TestCase):
                 message=None, inline_message_id="inline-message-id"
             ),
         )
-        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
+        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890), patch.object(
+            group_access, "ALLOWED_GROUP_IDS", frozenset()
+        ):
             with self.assertRaises(CancelHandler):
                 asyncio.run(middleware.on_pre_process_update(update, {}))
 
@@ -204,7 +228,9 @@ class AllowedGroupTests(unittest.TestCase):
         update = SimpleNamespace(
             chat=SimpleNamespace(id=-1001234567890, type="channel")
         )
-        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
+        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890), patch.object(
+            group_access, "ALLOWED_GROUP_IDS", frozenset()
+        ):
             with self.assertRaises(CancelHandler):
                 asyncio.run(middleware.on_process_my_chat_member(update, {}))
 
@@ -213,7 +239,9 @@ class AllowedGroupTests(unittest.TestCase):
         update = SimpleNamespace(
             chat=SimpleNamespace(id=-1009876543210, type="supergroup")
         )
-        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
+        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890), patch.object(
+            group_access, "ALLOWED_GROUP_IDS", frozenset()
+        ):
             with self.assertRaises(CancelHandler):
                 asyncio.run(middleware.on_process_my_chat_member(update, {}))
 
@@ -226,7 +254,9 @@ class AllowedGroupTests(unittest.TestCase):
             my_chat_member=SimpleNamespace(chat=chat),
             callback_query=None,
         )
-        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
+        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890), patch.object(
+            group_access, "ALLOWED_GROUP_IDS", frozenset()
+        ):
             asyncio.run(middleware.on_pre_process_update(update, {}))
 
 
@@ -242,7 +272,9 @@ class AllowedGroupTests(unittest.TestCase):
             my_chat_member=None,
             callback_query=None,
         )
-        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890):
+        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890), patch.object(
+            group_access, "ALLOWED_GROUP_IDS", frozenset()
+        ):
             with self.assertRaises(CancelHandler):
                 asyncio.run(middleware.on_pre_process_update(update, {}))
 
