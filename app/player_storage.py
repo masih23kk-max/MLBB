@@ -1,7 +1,6 @@
 """Persistent, isolated playback queue operations for MLBB PLAYER."""
 from app.database import get_connection
-from app.config import ALLOWED_GROUP_ID, ALLOWED_GROUP_IDS
-from app.group_access import is_allowed_group
+from app.config import ALLOWED_GROUP_IDS
 from app.media_source import validate_media_source
 
 
@@ -9,9 +8,7 @@ def _validate_chat_id(chat_id):
     """Reject chats outside the explicit multi-group allowlist."""
     if isinstance(chat_id, bool) or not isinstance(chat_id, int):
         raise ValueError("chat_id must be an integer")
-    if chat_id not in ALLOWED_GROUP_IDS and not is_allowed_group(chat_id) and not (
-        ALLOWED_GROUP_ID is not None and chat_id == ALLOWED_GROUP_ID
-    ):
+    if chat_id not in ALLOWED_GROUP_IDS:
         raise ValueError("chat_id is not in the configured MLBB group allowlist")
 
 
@@ -225,8 +222,6 @@ def skip_current(chat_id):
 def get_all_playback_states():
     """Return playback states for all configured groups, never unlisted groups."""
     allowed_ids = set(ALLOWED_GROUP_IDS)
-    if ALLOWED_GROUP_ID is not None:
-        allowed_ids.add(ALLOWED_GROUP_ID)
     if not allowed_ids:
         return []
     placeholders = ",".join("?" for _ in allowed_ids)
