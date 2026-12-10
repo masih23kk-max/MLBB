@@ -36,6 +36,14 @@ class AllowedGroupConfigTests(unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError, "negative Telegram group ID"):
                         _read_allowed_group_id()
 
+    def test_legacy_single_group_setting_is_supported_by_plural_reader(self):
+        with patch.dict(
+            os.environ, {"ALLOWED_GROUP_ID": "-1001234567890"}, clear=True
+        ):
+            self.assertEqual(
+                _read_allowed_group_ids(), frozenset({-1001234567890})
+            )
+
     def test_multiple_negative_group_ids_are_accepted(self):
         with patch.dict(
             os.environ,
