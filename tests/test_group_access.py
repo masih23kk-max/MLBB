@@ -131,7 +131,7 @@ class AllowedGroupTests(unittest.TestCase):
             group_access, "ALLOWED_GROUP_IDS", frozenset()
         ):
             with self.assertRaises(CancelHandler):
-                asyncio.run(dispatcher.process_update(update))
+                asyncio.run(dispatcher.middleware.trigger("pre_process_update", update, {}))
 
     def test_multiple_explicitly_allowlisted_groups_are_accepted(self):
         middleware = group_access.AllowedGroupMiddleware()
