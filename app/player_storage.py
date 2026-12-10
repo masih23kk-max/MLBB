@@ -311,3 +311,27 @@ def set_volume(chat_id, volume):
             (chat_id, volume),
         )
         return volume
+
+def remove_queue_item(chat_id, item_id, requested_by, allow_any=False):
+    """Remove a pending queue item owned by the requester or by an admin."""
+    _validate_chat_id(chat_id)
+    if isinstance(item_id, bool) or not isinstance(item_id, int) or item_id <= 0:
+        raise ValueError("item_id must be a positive integer")
+    if isinstance(requested_by, bool) or not isinstance(requested_by, int):
+        raise ValueError("requested_by must be an integer")
+    if not isinstance(allow_any, bool):
+        raise ValueError("allow_any must be a boolean")
+    with get_connection() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        row = connection.execute(
+            """SELECT id, requested_by, title FROM playback_queue
+               WHERE chat_id = ? AND id = ?""",
+            (chat_id, item_id),
+        ).fetchone()
+        if row is None or (not allow_any and row["requested_by"] != requested_by):
+            return None
+        connection.execute(
+            "DELETE FROM playback_queue WHERE chat_id = ? AND id = ?",
+            (chat_id, item_id),
+        )
+        return dict(row)
