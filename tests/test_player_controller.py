@@ -7,9 +7,9 @@ from app import group_access
 from app.player_controller import PlayerController
 
 
-def state(status="playing", item_id=1, source="https://example.test/a.mp3"):
+def state(status="playing", item_id=1, source="https://example.test/a.mp3", chat_id=-1001):
     return {
-        "chat_id": -1001,
+        "chat_id": chat_id,
         "status": status,
         "item_id": item_id,
         "source": source,
@@ -183,6 +183,45 @@ class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result)
         self.controller.advance_func.assert_not_called()
         self.calls.play.assert_not_awaited()
+
+    async def test_multiple_groups_keep_independent_live_playback(self):
+        with patch.object(
+            group_access, "ALLOWED_GROUP_IDS", frozenset({-1001, -1002})
+        ):
+            self.states = [
+                state(chat_id=-1001, item_id=11),
+                state(chat_id=-1002, item_id=22, source="https://example.test/b.mp3"),
+            ]
+            await self.controller.reconcile_once()
+        self.calls.play.assert_any_await(-1001, "https://example.test/a.mp3")
+        self.calls.play.assert_any_await(-1002, "https://example.test/b.mp3")
+        self.assertEqual(self.controller._observed[-1001], ("playing", 11))
+        self.assertEqual(self.controller._observed[-1002], ("playing", 22))
+
+    async def test_newly_unauthorized_group_is_forced_to_leave(self):
+        self.states = [state(chat_id=-1002)]
+        with patch.object(
+            group_access, "ALLOWED_GROUP_IDS", frozenset({-1001, -1002})
+        ):
+            await self.controller.reconcile_once()
+        self.assertIn(-1002, self.controller._observed)
+        with patch.object(group_access, "ALLOWED_GROUP_IDS", frozenset()):
+            self.states = [state(chat_id=-1002)]
+            await self.controller.reconcile_once()
+        self.calls.leave_call.assert_awaited_with(-1002)
+        self.assertNotIn(-1002, self.controller._observed)
+
+    async def test_removed_group_call_is_released_after_allowlist_revocation(self):
+        self.states = [state(chat_id=-1002)]
+        with patch.object(
+            group_access, "ALLOWED_GROUP_IDS", frozenset({-1001, -1002})
+        ):
+            await self.controller.reconcile_once()
+        self.states = []
+        with patch.object(group_access, "ALLOWED_GROUP_IDS", frozenset()):
+            await self.controller.reconcile_once()
+        self.calls.leave_call.assert_awaited_with(-1002)
+        self.assertNotIn(-1002, self.controller._observed)
 
 
 if __name__ == "__main__":
