@@ -113,25 +113,28 @@ class AllowedGroupTests(unittest.TestCase):
         ):
             asyncio.run(middleware.on_pre_process_update(update, {}))
 
-    def test_dispatcher_update_pipeline_runs_group_middleware_before_handlers(self):
+    def test_dispatcher_message_pipeline_blocks_unlisted_group_before_handlers(self):
         bot = Bot(token="123456:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi")
         dispatcher = Dispatcher(bot)
         dispatcher.middleware.setup(group_access.AllowedGroupMiddleware())
-        update = SimpleNamespace(
-            message=SimpleNamespace(
-                chat=SimpleNamespace(id=-1009876543210, type="supergroup")
-            ),
-            edited_message=None,
-            channel_post=None,
-            edited_channel_post=None,
-            my_chat_member=None,
-            callback_query=None,
+        message = SimpleNamespace(
+            chat=SimpleNamespace(id=-1009876543210, type="supergroup")
         )
+        handler_called = []
+
+        async def handler(_message):
+            handler_called.append(True)
+
+        dispatcher.register_message_handler(handler)
         with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890), patch.object(
             group_access, "ALLOWED_GROUP_IDS", frozenset()
         ):
-            with self.assertRaises(CancelHandler):
-                asyncio.run(dispatcher.middleware.trigger("pre_process_update", update, {}))
+            # Exercise the same Handler.notify path used by Dispatcher.process_update.
+            # Aiogram catches CancelHandler here and returns without dispatching handlers.
+            result = asyncio.run(dispatcher.message_handlers.notify(message))
+
+        self.assertEqual(result, [])
+        self.assertEqual(handler_called, [])
 
     def test_multiple_explicitly_allowlisted_groups_are_accepted(self):
         middleware = group_access.AllowedGroupMiddleware()
