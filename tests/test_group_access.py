@@ -1,4 +1,4 @@
-"""Tests for the private single-group access boundary."""
+"""Tests for the explicit multi-group access boundary."""
 import asyncio
 import unittest
 from types import SimpleNamespace
