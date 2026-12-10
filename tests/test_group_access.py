@@ -115,6 +115,34 @@ class AllowedGroupTests(unittest.TestCase):
             with self.assertRaises(CancelHandler):
                 asyncio.run(dispatcher.updates_handler.notify(update))
 
+    def test_multiple_explicitly_allowlisted_groups_are_accepted(self):
+        middleware = group_access.AllowedGroupMiddleware()
+        for chat_id in (-1001234567890, -1009876543210):
+            with self.subTest(chat_id=chat_id):
+                update = SimpleNamespace(
+                    message=SimpleNamespace(
+                        chat=SimpleNamespace(id=chat_id, type="supergroup")
+                    ),
+                    edited_message=None,
+                    channel_post=None,
+                    edited_channel_post=None,
+                    my_chat_member=None,
+                    callback_query=None,
+                )
+                with patch.object(
+                    group_access, "ALLOWED_GROUP_IDS",
+                    frozenset({-1001234567890, -1009876543210})
+                ):
+                    asyncio.run(middleware.on_pre_process_update(update, {}))
+
+    def test_unlisted_group_is_rejected_with_multi_group_allowlist(self):
+        with patch.object(
+            group_access, "ALLOWED_GROUP_IDS",
+            frozenset({-1001234567890, -1009876543210})
+        ):
+            self.assertFalse(group_access.is_allowed_group(-1005555555555))
+            self.assertTrue(group_access.is_allowed_group(-1009876543210))
+
     def test_pre_dispatch_rejects_channel_even_if_id_matches(self):
         middleware = group_access.AllowedGroupMiddleware()
         update = SimpleNamespace(
