@@ -17,7 +17,7 @@ class GuardModerationCommandTests(unittest.TestCase):
             Bot(token="123456:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi")
         )
         cls.handlers = {
-            handler.callback.__name__: handler.callback
+            handler.handler.__name__: handler.handler
             for handler in dispatcher.message_handlers.handlers
         }
 
