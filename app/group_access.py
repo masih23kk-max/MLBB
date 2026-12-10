@@ -1,21 +1,25 @@
-"""Single-group access control shared by MLBB GUARD and PLAYER."""
+"""Multi-group access control shared by MLBB GUARD and PLAYER."""
 import logging
 
 from aiogram.dispatcher.handler import CancelHandler
 from aiogram.dispatcher.middlewares import BaseMiddleware
 
-from app.config import ALLOWED_GROUP_ID
+from app.config import ALLOWED_GROUP_ID, ALLOWED_GROUP_IDS
 
 logger = logging.getLogger(__name__)
 
 
 def is_allowed_group(chat_id):
-    """Return True only for the one explicitly configured Telegram group."""
-    return ALLOWED_GROUP_ID is not None and chat_id == ALLOWED_GROUP_ID
+    """Return True only for an explicitly allowlisted Telegram group."""
+    if isinstance(chat_id, bool) or not isinstance(chat_id, int):
+        return False
+    return chat_id in ALLOWED_GROUP_IDS or (
+        ALLOWED_GROUP_ID is not None and chat_id == ALLOWED_GROUP_ID
+    )
 
 
 class AllowedGroupMiddleware(BaseMiddleware):
-    """Silently ignore updates originating outside the private MLBB group."""
+    """Ignore updates that do not originate from an allowlisted group."""
 
     async def on_pre_process_update(self, update, data):
         """Filter raw Telegram updates before aiogram dispatches handlers."""
@@ -30,8 +34,6 @@ class AllowedGroupMiddleware(BaseMiddleware):
         callback_message = getattr(callback, "message", None) if callback else None
         source = message or membership or callback_message
         if source is None:
-            # Inline queries, inline callbacks and other chat-less updates
-            # cannot be proven to originate from the one authorized group.
             logger.warning(
                 "Ignored Telegram update without an authorized group context"
             )
@@ -68,5 +70,8 @@ class AllowedGroupMiddleware(BaseMiddleware):
             or not is_allowed_group(chat.id)
         ):
             chat_id = chat.id if chat else None
-            logger.warning("Ignored bot-membership update from non-authorized chat %s", chat_id)
+            logger.warning(
+                "Ignored bot-membership update from non-authorized chat %s",
+                chat_id,
+            )
             raise CancelHandler()
