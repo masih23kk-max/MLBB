@@ -178,5 +178,28 @@ class PlayerStorageTests(unittest.TestCase):
         self.assertEqual(player_storage.get_playback_state(-1001)["status"], "idle")
 
 
+    def test_remove_queue_item_is_limited_to_requester_unless_admin(self):
+        first_id = player_storage.enqueue(
+            -1001, 10, "audio", "https://media.example.test/a.mp3", "First"
+        )
+        second_id = player_storage.enqueue(
+            -1001, 20, "audio", "https://media.example.test/b.mp3", "Second"
+        )
+        self.assertIsNone(player_storage.remove_queue_item(-1001, first_id, 20))
+        self.assertEqual(
+            player_storage.remove_queue_item(-1001, first_id, 10)["title"], "First"
+        )
+        self.assertEqual(
+            player_storage.remove_queue_item(-1001, second_id, 99, allow_any=True)["title"],
+            "Second",
+        )
+        self.assertEqual(player_storage.get_queue(-1001), [])
+
+    def test_remove_queue_item_validates_group_and_identifier(self):
+        with self.assertRaises(ValueError):
+            player_storage.remove_queue_item(-1002, 1, 10)
+        with self.assertRaises(ValueError):
+            player_storage.remove_queue_item(-1001, 0, 10)
+
 if __name__ == "__main__":
     unittest.main()
