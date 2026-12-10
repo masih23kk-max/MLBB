@@ -32,10 +32,24 @@ class PlayerController:
         current_chat_ids = set()
         for state in states:
             chat_id = state["chat_id"]
-            current_chat_ids.add(chat_id)
             if not is_allowed_group(chat_id):
                 logger.error("Ignoring playback state for non-authorized chat %s", chat_id)
+                previous = self._observed.get(chat_id)
+                if previous and previous[0] in ("playing", "paused"):
+                    try:
+                        await self.calls.leave_call(chat_id)
+                    except Exception:
+                        logger.exception(
+                            "Could not leave newly unauthorized group call %s; will retry",
+                            chat_id,
+                        )
+                        current_chat_ids.add(chat_id)
+                        continue
+                self._observed.pop(chat_id, None)
+                self._started_at.pop(chat_id, None)
+                self._observed_volume.pop(chat_id, None)
                 continue
+            current_chat_ids.add(chat_id)
             status = state["status"]
             item_id = state["item_id"]
             previous = self._observed.get(chat_id)
@@ -129,8 +143,6 @@ class PlayerController:
     async def shutdown(self):
         """Leave every group call owned by this controller before disconnect."""
         for chat_id, previous in list(self._observed.items()):
-            if not is_allowed_group(chat_id):
-                continue
             if previous[0] in ("playing", "paused"):
                 try:
                     await self.calls.leave_call(chat_id)
