@@ -59,6 +59,7 @@ def build_dispatcher(bot):
             "/add audio SOURCE TITLE - افزودن آهنگ به صف\n"
             "/add video SOURCE TITLE - افزودن ویدئو به صف\n"
             "/queue - نمایش صف همین گروه\n"
+            "/remove ID - حذف درخواست خودت از صف (مدیران: هر مورد)\n"
             "/skip - ردکردن مورد جاری و رفتن به بعدی (مدیران)\n"
             "/clearqueue - پاک‌کردن صف همین گروه (مدیران)\n"
             "/playnext - ثبت مورد بعدی به‌عنوان مورد جاری (مدیران)\n"
@@ -125,6 +126,37 @@ def build_dispatcher(bot):
             for index, item in enumerate(items, 1)
         ]
         await message.reply("صف پخش این گروه:\n" + "\n".join(lines))
+
+    @dispatcher.message_handler(commands=["remove"])
+    async def remove_from_queue(message: types.Message):
+        if not message.chat or not is_allowed_group(message.chat.id):
+            return
+        if message.chat.type not in ("group", "supergroup") or not message.from_user:
+            await message.reply("این دستور فقط داخل گروه قابل استفاده است.")
+            return
+        raw_id = (message.get_args() or "").strip()
+        try:
+            item_id = int(raw_id)
+        except (TypeError, ValueError):
+            await message.reply("قالب دستور: /remove شناسه\nشناسه هر مورد را از /queue ببین.")
+            return
+        try:
+            ensure_group(message.chat.id, message.chat.title)
+            removed = player_storage.remove_queue_item(
+                message.chat.id, item_id, message.from_user.id,
+                allow_any=await is_group_admin(message),
+            )
+        except (ValueError, sqlite3.Error):
+            logger.exception("Could not remove queue item %s in chat %s", item_id, message.chat.id)
+            await message.reply("حذف درخواست انجام نشد؛ دوباره تلاش کن.")
+            return
+        if removed is None:
+            await message.reply(
+                "این مورد پیدا نشد یا درخواست متعلق به تو نیست. "
+                "فقط مدیران می‌توانند درخواست دیگران را حذف کنند."
+            )
+            return
+        await message.reply("درخواست «{}» از صف حذف شد.".format(removed["title"]))
 
     @dispatcher.message_handler(commands=["skip"])
     async def skip_queue_item(message: types.Message):
