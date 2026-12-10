@@ -1,4 +1,4 @@
-"""Tests for environment-backed single-group configuration."""
+"""Tests for environment-backed multi-group configuration."""
 import os
 import unittest
 from unittest.mock import patch
@@ -35,7 +35,7 @@ class AllowedGroupConfigTests(unittest.TestCase):
                 ):
                     with self.assertRaisesRegex(RuntimeError, "negative Telegram group ID"):
                         _read_allowed_group_id()
-    
+
     def test_multiple_negative_group_ids_are_accepted(self):
         with patch.dict(
             os.environ,
