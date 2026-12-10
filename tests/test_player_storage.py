@@ -146,6 +146,20 @@ class PlayerStorageTests(unittest.TestCase):
         self.assertIsNone(player_storage.skip_current(-1001))
         self.assertEqual(player_storage.get_playback_state(-1001)["status"], "idle")
 
+    def test_storage_accepts_each_configured_group_independently(self):
+        with patch.object(
+            player_storage, "ALLOWED_GROUP_IDS",
+            frozenset({-1001, -1002})
+        ):
+            player_storage.enqueue(
+                -1002, 20, "audio",
+                "https://media.example.test/b.mp3", "Group Two song"
+            )
+            self.assertEqual(
+                player_storage.get_queue(-1002)[0]["title"], "Group Two song"
+            )
+            self.assertEqual(player_storage.get_queue(-1001), [])
+
     def test_get_all_playback_states_returns_group_states(self):
         player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/a.mp3", "Song A")
         player_storage.start_next(-1001)
@@ -153,6 +167,26 @@ class PlayerStorageTests(unittest.TestCase):
         self.assertEqual(len(states), 1)
         self.assertEqual(states[0]["chat_id"], -1001)
         self.assertEqual(states[0]["status"], "playing")
+
+    def test_get_all_playback_states_includes_all_allowlisted_groups(self):
+        with patch.object(
+            player_storage, "ALLOWED_GROUP_IDS",
+            frozenset({-1001, -1002})
+        ):
+            player_storage.enqueue(
+                -1001, 10, "audio",
+                "https://media.example.test/a.mp3", "Group One"
+            )
+            player_storage.enqueue(
+                -1002, 20, "audio",
+                "https://media.example.test/b.mp3", "Group Two"
+            )
+            player_storage.start_next(-1001)
+            player_storage.start_next(-1002)
+            states = player_storage.get_all_playback_states()
+            self.assertEqual(
+                [state["chat_id"] for state in states], [-1002, -1001]
+            )
 
     def test_advance_after_end_promotes_next_item(self):
         player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/a.mp3", "First")
