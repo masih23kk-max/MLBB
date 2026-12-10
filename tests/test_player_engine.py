@@ -79,7 +79,7 @@ class PlayerEngineTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(group_access, "ALLOWED_GROUP_ID", -1001), patch.object(
             group_access, "ALLOWED_GROUP_IDS", frozenset()
         ):
-            with self.assertRaisesRegex(ValueError, "private or local"):
+            with self.assertRaisesRegex(ValueError, "private or reserved"):
                 await play_source(Mock(), -1001, "http://127.0.0.1/private")
 
     async def test_play_source_rejects_invalid_chat_id(self):
