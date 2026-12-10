@@ -130,10 +130,10 @@ class PlayerServiceTests(unittest.IsolatedAsyncioTestCase):
 
 
     async def test_async_main_rejects_missing_group_before_database_or_client_start(self):
-        with patch.object(player_service, "ALLOWED_GROUP_ID", None), \
+        with patch.object(player_service, "ALLOWED_GROUP_IDS", frozenset()), \
              patch.object(player_service, "initialize_database") as initialize, \
              patch.object(player_service, "build_runtime") as build:
-            with self.assertRaisesRegex(RuntimeError, "ALLOWED_GROUP_ID"):
+            with self.assertRaisesRegex(RuntimeError, "ALLOWED_GROUP_IDS"):
                 await player_service.async_main()
         initialize.assert_not_called()
         build.assert_not_called()
@@ -146,7 +146,7 @@ class PlayerServiceTests(unittest.IsolatedAsyncioTestCase):
         controller.shutdown = AsyncMock()
         async def fake_run_service(given_client, given_calls, controller=None):
             events.append(("run", given_client, given_calls, controller))
-        with patch.object(player_service, "ALLOWED_GROUP_ID", -1001), \
+        with patch.object(player_service, "ALLOWED_GROUP_IDS", frozenset({-1001})), \
              patch.object(player_service, "initialize_database", side_effect=lambda: events.append(("database",))), \
              patch.object(player_service, "build_runtime", side_effect=lambda *args: (events.append(("build",)) or (client, calls))), \
              patch.object(player_service, "PlayerController", return_value=controller), \
