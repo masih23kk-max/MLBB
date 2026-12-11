@@ -1,14 +1,42 @@
 """Shared SQLite schema and connection helpers for MLBB."""
+import os
 import sqlite3
+import stat
 from contextlib import contextmanager
 
 from app.config import DATABASE_PATH
 
 
+def _prepare_database_file():
+    """Create/open the SQLite file without following symlinks; keep it private."""
+    DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    if os.name != "posix":
+        return
+
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    try:
+        descriptor = os.open(
+            str(DATABASE_PATH),
+            os.O_CREAT | os.O_EXCL | os.O_RDWR | nofollow,
+            0o600,
+        )
+    except FileExistsError:
+        # Opening with O_NOFOLLOW and checking the descriptor avoids chmod'ing
+        # an attacker-controlled symlink target if the configured path changed.
+        descriptor = os.open(str(DATABASE_PATH), os.O_RDWR | nofollow)
+
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise RuntimeError("DATABASE_PATH must refer to a regular file")
+        os.fchmod(descriptor, 0o600)
+    finally:
+        os.close(descriptor)
+
+
 @contextmanager
 def get_connection():
     """Yield a configured SQLite connection and always close it afterwards."""
-    DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    _prepare_database_file()
     connection = sqlite3.connect(str(DATABASE_PATH), timeout=15)
     try:
         connection.row_factory = sqlite3.Row
