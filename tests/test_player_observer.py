@@ -92,6 +92,43 @@ class ObserverFrameMonitorTests(unittest.TestCase):
         )))
         self.assertEqual(monitor.snapshot()["player_frame_count"], 1)
 
+    def test_participant_events_during_initial_snapshot_are_replayed(self):
+        monitor = ObserverFrameMonitor(-1001, player_user_id=9001)
+        types = SimpleNamespace(GroupCallParticipant=FakeGroupCallParticipant)
+        with patch.dict("sys.modules", {"pytgcalls.types": types}):
+            monitor.handle_participant_update(None, SimpleNamespace(
+                chat_id=-1001,
+                action=FakeParticipantAction.JOINED,
+                participant=SimpleNamespace(user_id=9001, source=303),
+            ))
+            monitor.handle_participant_update(None, SimpleNamespace(
+                chat_id=-1001,
+                action=FakeParticipantAction.LEFT,
+                participant=SimpleNamespace(user_id=9002, source=202),
+            ))
+
+        # This response was requested before the events above, so it is stale.
+        monitor.set_participants([
+            SimpleNamespace(user_id=9001, source=101),
+            SimpleNamespace(user_id=9002, source=202),
+        ])
+
+        self.assertEqual(monitor.snapshot()["player_ssrc"], 303)
+        self.assertFalse(monitor.handle_update(None, SimpleNamespace(
+            chat_id=-1001, frames=[SimpleNamespace(ssrc=101, frame=b"old")]
+        )))
+        self.assertTrue(monitor.handle_update(None, SimpleNamespace(
+            chat_id=-1001, frames=[SimpleNamespace(ssrc=303, frame=b"new")]
+        )))
+
+    def test_rejects_invalid_participant_user_ids(self):
+        monitor = ObserverFrameMonitor(-1001, player_user_id=9001)
+        for user_id in (0, -1, True, "9001", None):
+            self.assertFalse(monitor.update_participant(
+                SimpleNamespace(user_id=user_id, source=101)
+            ))
+        self.assertIsNone(monitor.snapshot()["player_ssrc"])
+
     def test_duplicate_ssrc_is_owned_only_by_latest_participant(self):
         monitor = ObserverFrameMonitor(-1001, player_user_id=9001)
         monitor.set_participants([
