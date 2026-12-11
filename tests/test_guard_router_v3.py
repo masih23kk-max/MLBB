@@ -31,6 +31,7 @@ class GuardRouterV3Tests(unittest.TestCase):
             from_user=SimpleNamespace(id=user_id) if user_id is not None else None,
             sender_chat=sender_chat,
             answer=AsyncMock(),
+            text="/guard_status",
         )
         return message
 
@@ -45,7 +46,7 @@ class GuardRouterV3Tests(unittest.TestCase):
         dispatcher.include_router(self.router)
         self.assertIs(self.router.parent_router, dispatcher)
         self.assertEqual(self.router.name, "mlbb_guard")
-        self.assertEqual(len(self.router.message.handlers), 3)
+        self.assertEqual(len(self.router.message.handlers), 5)
 
     def test_start_help_handler_preserves_existing_help_response(self):
         from app.guard_router_v3 import GUARD_HELP_TEXT
@@ -147,6 +148,71 @@ class GuardRouterV3Tests(unittest.TestCase):
         with patch.object(self.module, "TelegramAPIError", TelegramUnavailable):
             asyncio.run(self.handler("guard_permissions")(message))
         self.assertIn("ناموفق بود", message.answer.await_args.args[0])
+
+
+    def test_guard_stats_reports_group_scoped_counts_and_active_filters(self):
+        message = self.make_message()
+        with patch.object(self.module, "ensure_group"), patch.object(
+            self.module, "get_group_stats",
+            return_value={"actions": 12, "warnings": 4, "blocked_words": 3},
+        ), patch.object(
+            self.module, "get_setting",
+            side_effect=lambda chat_id, key, default: (
+                "1" if key in ("guard_enabled", "antilink_enabled") else default
+            ),
+        ):
+            asyncio.run(self.handler("guard_stats")(message))
+        response = message.answer.await_args.args[0]
+        self.assertIn("تعداد عملیات مدیریتی ثبت‌شده: 12", response)
+        self.assertIn("تعداد اخطارهای ثبت‌شده: 4", response)
+        self.assertIn("تعداد عبارات ممنوعه: 3", response)
+        self.assertIn("محافظت کلی، ضدلینک", response)
+
+    def test_guard_stats_does_not_read_database_for_non_admin(self):
+        message = self.make_message()
+        message.bot.get_chat_member.return_value = SimpleNamespace(status="member")
+        with patch.object(self.module, "get_group_stats") as stats:
+            asyncio.run(self.handler("guard_stats")(message))
+        stats.assert_not_called()
+        self.assertIn("فقط برای مدیران", message.answer.await_args.args[0])
+
+    def test_modlog_parses_limit_and_formats_untrusted_entries(self):
+        message = self.make_message()
+        message.text = "/modlog 7"
+        entries = [{
+            "action": "delete_link",
+            "created_at": "2026-12-11",
+            "details": "first line\nsecond line " + ("😀" * 200),
+        }]
+        with patch.object(self.module, "ensure_group"), patch.object(
+            self.module, "get_moderation_log", return_value=entries
+        ) as get_log:
+            asyncio.run(self.handler("show_moderation_log")(message))
+        get_log.assert_called_once_with(-100123, 7)
+        response = message.answer.await_args.args[0]
+        self.assertIn("delete_link", response)
+        self.assertNotIn("\n", response.split("delete_link", 1)[-1].split("|", 1)[-1])
+        self.assertLessEqual(len(response.encode("utf-16-le")) // 2, 3500)
+
+    def test_modlog_rejects_out_of_range_limit_without_querying(self):
+        message = self.make_message()
+        message.text = "/modlog 21"
+        with patch.object(self.module, "ensure_group"), patch.object(
+            self.module, "get_moderation_log"
+        ) as get_log:
+            asyncio.run(self.handler("show_moderation_log")(message))
+        get_log.assert_not_called()
+        self.assertIn("بین ۱ تا ۲۰", message.answer.await_args.args[0])
+
+    def test_modlog_reports_empty_group_log(self):
+        message = self.make_message()
+        message.text = "/modlog"
+        with patch.object(self.module, "ensure_group"), patch.object(
+            self.module, "get_moderation_log", return_value=[]
+        ) as get_log:
+            asyncio.run(self.handler("show_moderation_log")(message))
+        get_log.assert_called_once_with(-100123, 10)
+        self.assertIn("هنوز رویداد مدیریتی", message.answer.await_args.args[0])
 
 
 if __name__ == "__main__":
