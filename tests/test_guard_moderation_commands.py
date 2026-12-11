@@ -525,7 +525,7 @@ class GuardModerationCommandTests(unittest.TestCase):
         async def run():
             with mock.patch.object(
                 guard_bot, "TelegramAPIError", TelegramUnavailable
-            ), mock.patch.object(
+            ), mock.patch.object(guard_bot, "ensure_group"), mock.patch.object(
                 guard_bot, "build_unmute_permissions", return_value={"can_send_messages": True}
             ), mock.patch.object(guard_bot, "save_mute_permissions") as save_snapshot, \
                mock.patch.object(guard_bot, "delete_mute_permissions") as delete_snapshot:
