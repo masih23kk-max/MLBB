@@ -28,7 +28,7 @@ def _restrict_session_file_permissions(client):
         return
     session = getattr(client, "session", None)
     filename = getattr(session, "filename", None)
-    if not filename:
+    if not isinstance(filename, (str, bytes, os.PathLike)) or not filename:
         return
     session_file = Path(filename)
     if session_file.is_symlink():
