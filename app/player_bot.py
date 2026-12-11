@@ -139,7 +139,7 @@ def build_dispatcher(bot):
             await message.reply("ذخیره مورد در صف ممکن نشد؛ خطای پایگاه‌داده.")
             return
         await message.reply(
-            "به صف اضافه شد: {}\nشناسه صف: #{}".format(title.strip(), item_id)
+            "به صف اضافه شد: {}\nشناسه صف: #{}".format(_truncate_telegram_title(title), item_id)
         )
 
     @dispatcher.message_handler(commands=["queue"])
@@ -199,7 +199,7 @@ def build_dispatcher(bot):
                 "فقط مدیران می‌توانند درخواست دیگران را حذف کنند."
             )
             return
-        await message.reply("درخواست «{}» از صف حذف شد.".format(removed["title"]))
+        await message.reply("درخواست «{}» از صف حذف شد.".format(_truncate_telegram_title(removed["title"])))
 
     @dispatcher.message_handler(commands=["skip"])
     async def skip_queue_item(message: types.Message):
@@ -217,7 +217,7 @@ def build_dispatcher(bot):
         else:
             await message.reply(
                 "مورد جاری به این مورد بعدی تغییر کرد: {}\n"
-                "سرویس پخش زنده در نوبت بعدی همگام‌سازی این تغییر را اعمال می‌کند.".format(item["title"])
+                "سرویس پخش زنده در نوبت بعدی همگام‌سازی این تغییر را اعمال می‌کند.".format(_truncate_telegram_title(item["title"]))
             )
 
     @dispatcher.message_handler(commands=["clearqueue"])
@@ -279,7 +279,7 @@ def build_dispatcher(bot):
         else:
             await message.reply(
                 "مورد جاری: {}\nنوع: {}\nوضعیت: {}".format(
-                    state["title"], state["media_type"],
+                    _truncate_telegram_title(state["title"]), state["media_type"],
                     "در حال پخش" if state["status"] == "playing" else "متوقف موقت",
                 )
             )
