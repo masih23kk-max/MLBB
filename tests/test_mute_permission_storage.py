@@ -65,6 +65,27 @@ class MutePermissionStorageTests(unittest.TestCase):
             )
         self.assertIsNone(guard_storage.get_mute_permissions(-1001, 77))
 
+    def test_snapshot_rejects_unknown_permission_fields(self):
+        with self.assertRaises(ValueError):
+            guard_storage.save_mute_permissions(
+                -1001, 77, {"can_delete_messages": True}
+            )
+
+    def test_snapshot_rejects_non_boolean_permission_values(self):
+        with self.assertRaises(ValueError):
+            guard_storage.save_mute_permissions(
+                -1001, 77, {"can_send_messages": "true"}
+            )
+
+    def test_malformed_stored_permission_values_fail_closed(self):
+        with database.get_connection() as connection:
+            connection.execute(
+                "INSERT INTO user_mute_permissions "
+                "(chat_id, user_id, permissions_json) VALUES (?, ?, ?)",
+                (-1001, 77, '{"can_send_messages":"true"}'),
+            )
+        self.assertIsNone(guard_storage.get_mute_permissions(-1001, 77))
+
 
 if __name__ == "__main__":
     unittest.main()
