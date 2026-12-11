@@ -39,6 +39,20 @@ def _restrict_session_file_permissions(client):
         os.chmod(session_file, 0o600)
 
 
+async def _start_telegram_client_securely(client):
+    """Start Telethon with a restrictive POSIX umask for its session database."""
+    # Protect an existing session before Telethon opens it, then ensure any new
+    # SQLite/session sidecar files are private from their moment of creation.
+    _restrict_session_file_permissions(client)
+    previous_umask = os.umask(0o077) if os.name == "posix" else None
+    try:
+        await client.start()
+    finally:
+        if previous_umask is not None:
+            os.umask(previous_umask)
+        _restrict_session_file_permissions(client)
+
+
 def build_runtime(api_id, api_hash, session_path, telegram_client_cls=None,
                   calls_cls=None):
     """Build async Telethon and PyTgCalls clients without starting them."""
@@ -116,8 +130,7 @@ async def run_service(client, calls, wait_fn=None, controller=None):
     connection_task = None
     try:
         client_start_attempted = True
-        await client.start()
-        _restrict_session_file_permissions(client)
+        await _start_telegram_client_securely(client)
         disconnected = getattr(client, "disconnected", None)
         if inspect.isawaitable(disconnected):
             async def watch_disconnect():
