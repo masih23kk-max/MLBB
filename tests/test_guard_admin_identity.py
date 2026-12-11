@@ -82,6 +82,39 @@ class GroupAdminIdentityTests(unittest.TestCase):
         )
         self.assertEqual(guard_bot.get_moderation_actor_id(message), -100123)
 
+    def test_moderation_filter_accepts_anonymous_group_admin(self):
+        message = self.make_message(sender_chat=SimpleNamespace(id=-100123))
+        async def run():
+            result = await guard_bot.is_sender_admin(message)
+            self.assertTrue(result)
+            message.bot.get_chat_member.assert_not_awaited()
+        asyncio.run(run())
+
+    def test_moderation_filter_does_not_exempt_channel_sender_chat(self):
+        message = self.make_message(
+            sender_chat=SimpleNamespace(id=-100999),
+            from_user=SimpleNamespace(id=55),
+        )
+        async def run():
+            result = await guard_bot.is_sender_admin(message)
+            self.assertFalse(result)
+            message.bot.get_chat_member.assert_not_awaited()
+        asyncio.run(run())
+
+    def test_moderation_filter_supports_messages_without_sender_chat_attribute(self):
+        message = SimpleNamespace(
+            chat=SimpleNamespace(id=-100123, type="supergroup"),
+            from_user=SimpleNamespace(id=55),
+            bot=SimpleNamespace(get_chat_member=mock.AsyncMock(
+                return_value=SimpleNamespace(status="administrator")
+            )),
+        )
+        async def run():
+            result = await guard_bot.is_sender_admin(message)
+            self.assertTrue(result)
+            message.bot.get_chat_member.assert_awaited_once_with(-100123, 55)
+        asyncio.run(run())
+
 
 if __name__ == "__main__":
     unittest.main()
