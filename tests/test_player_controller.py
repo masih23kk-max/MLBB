@@ -94,6 +94,19 @@ class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
         await self.controller.reconcile_once()
         self.calls.resume.assert_awaited_once_with(-1001)
 
+    async def test_failed_initial_pause_retries_without_restarting_stream(self):
+        self.states = [state(status="paused")]
+        self.calls.pause.side_effect = [RuntimeError("temporary pause failure"), None]
+
+        await self.controller.reconcile_once()
+        self.assertEqual(self.calls.play.await_count, 1)
+        self.assertEqual(self.controller._observed[-1001], ("playing", 1))
+
+        await self.controller.reconcile_once()
+        self.assertEqual(self.calls.play.await_count, 1)
+        self.assertEqual(self.calls.pause.await_count, 2)
+        self.assertEqual(self.controller._observed[-1001], ("paused", 1))
+
     async def test_changed_item_replaces_current_stream(self):
         self.states = [state()]
         await self.controller.reconcile_once()
