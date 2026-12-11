@@ -4,7 +4,9 @@ Run this from a separate, authorized Telegram account in a dedicated test group.
 The monitor stores only frame counters/timestamps/SSRC identifiers; it never
 persists or logs audio payload bytes.
 """
+import math
 import time
+from collections import OrderedDict
 
 
 class ObserverFrameMonitor:
@@ -14,16 +16,22 @@ class ObserverFrameMonitor:
         self, chat_id, player_user_id=None, clock=None,
         stale_after_seconds=5.0,
     ):
-        if isinstance(chat_id, bool) or not isinstance(chat_id, int):
-            raise ValueError("chat_id must be an integer")
+        if (
+            isinstance(chat_id, bool)
+            or not isinstance(chat_id, int)
+            or chat_id >= 0
+        ):
+            raise ValueError("chat_id must be a negative Telegram group ID")
         if player_user_id is not None and (
             isinstance(player_user_id, bool)
             or not isinstance(player_user_id, int)
+            or player_user_id <= 0
         ):
-            raise ValueError("player_user_id must be an integer")
+            raise ValueError("player_user_id must be a positive Telegram user ID")
         if (
             isinstance(stale_after_seconds, bool)
             or not isinstance(stale_after_seconds, (int, float))
+            or not math.isfinite(stale_after_seconds)
             or stale_after_seconds <= 0
         ):
             raise ValueError("stale_after_seconds must be positive")
@@ -36,7 +44,9 @@ class ObserverFrameMonitor:
         self.unmatched_frame_count = 0
         self.last_frame_at = None
         self.last_player_frame_at = None
-        self.ssrcs = set()
+        # Keep only a bounded diagnostic window; never grow with call duration.
+        self.ssrcs = OrderedDict()
+        self.max_tracked_ssrcs = 64
         self._ssrc_to_user = {}
         self._user_to_ssrc = {}
 
@@ -100,7 +110,17 @@ class ObserverFrameMonitor:
             if ssrc is None:
                 self.unmatched_frame_count += 1
                 continue
-            self.ssrcs.add(ssrc)
+            if (
+                isinstance(ssrc, bool)
+                or not isinstance(ssrc, int)
+                or ssrc <= 0
+            ):
+                self.unmatched_frame_count += 1
+                continue
+            self.ssrcs[ssrc] = None
+            self.ssrcs.move_to_end(ssrc)
+            if len(self.ssrcs) > self.max_tracked_ssrcs:
+                self.ssrcs.popitem(last=False)
             user_id = self._ssrc_to_user.get(ssrc)
             if self.player_user_id is None:
                 accepted += 1
@@ -135,7 +155,7 @@ class ObserverFrameMonitor:
             "last_frame_age_seconds": age,
             "last_player_frame_age_seconds": player_age,
             "stale_after_seconds": self.stale_after_seconds,
-            "ssrcs": sorted(self.ssrcs),
+            "ssrcs": sorted(self.ssrcs.keys()),
             "player_ssrc": self._user_to_ssrc.get(self.player_user_id),
             "receiving": (
                 self.frame_count > 0
