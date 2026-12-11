@@ -1,0 +1,102 @@
+# Linux deployment preparation
+
+These templates prepare MLBB for a later VPS installation. They do not replace
+the live Telegram acceptance test, network-policy validation, or a real backup
+and restore exercise.
+
+## Runtime layout
+
+The three long-running processes are intentionally separate:
+
+- `mlbb-guard.service`: GUARD moderation bot.
+- `mlbb-player-bot.service`: PLAYER queue and group-command bot.
+- `mlbb-player.service`: optional MTProto/PyTgCalls live-call engine.
+
+All three run as the unprivileged `mlbb` account and use the same SQLite file.
+The systemd templates expect the repository at `/opt/mlbb`, one Python 3.11+
+virtual environment at `/opt/mlbb/.venv`, and a root-managed environment file
+at `/etc/mlbb/mlbb.env`. The persistent database and Telethon session files
+live under `/var/lib/mlbb`, a systemd-managed state directory with mode 0700.
+
+## Prepare the host
+
+1. Create a dedicated `mlbb` system user and group. Do not run the bots as root.
+2. Install a supported Python 3.11+ runtime and the OS libraries required by
+   the pinned PyTgCalls/NTgCalls wheel.
+3. Place the repository at `/opt/mlbb`, owned by root for code integrity.
+   Give the `mlbb` account read/execute access to the code, but not write
+   access to the application source.
+4. Create the virtual environment and install both dependency sets:
+
+   ```bash
+   cd /opt/mlbb
+   python3.11 -m venv .venv
+   .venv/bin/python -m pip install --upgrade pip
+   .venv/bin/python -m pip install -r requirements.txt
+   .venv/bin/python -m pip install -r requirements-player.txt
+   ```
+
+5. Create `/etc/mlbb/mlbb.env` readable only by root and the service account
+   policy you choose (normally mode 0600; systemd reads it before dropping
+   privileges). Set at least:
+
+   - `GUARD_BOT_TOKEN`
+   - `PLAYER_BOT_TOKEN`
+   - `ALLOWED_GROUP_IDS` (comma-separated negative Telegram group IDs)
+   - `PLAYER_API_ID`
+   - `PLAYER_API_HASH`
+   - `DATABASE_PATH=/var/lib/mlbb/mlbb.sqlite3`
+   - `PLAYER_SESSION_PATH=/var/lib/mlbb/mlbb_player`
+
+   Never place real credentials in the repository or send them in chat.
+   Do not configure observer credentials on production services.
+
+6. Copy the three unit files from `deploy/systemd/` into
+   `/etc/systemd/system/`, then reload systemd:
+
+   ```bash
+   sudo systemctl daemon-reload
+   ```
+
+7. Enable GUARD and PLAYER's queue bot first. Enable the live-call service
+   only after its credentials and separate Telegram account have been prepared:
+
+   ```bash
+   sudo systemctl enable --now mlbb-guard.service
+   sudo systemctl enable --now mlbb-player-bot.service
+   sudo systemctl enable --now mlbb-player.service
+   ```
+
+8. Inspect each service and its logs:
+
+   ```bash
+   sudo systemctl status mlbb-guard mlbb-player-bot mlbb-player
+   sudo journalctl -u mlbb-guard -f
+   sudo journalctl -u mlbb-player-bot -f
+   sudo journalctl -u mlbb-player -f
+   ```
+
+## Important deployment caveats
+
+- The units use restrictive systemd sandboxing and allow writes only to
+  `/var/lib/mlbb`. Validate the exact PyTgCalls native runtime on the chosen
+  Linux distribution before enabling automatic restart in production.
+- All three processes must use exactly the same absolute `DATABASE_PATH`.
+  The live-call service and queue bot must run the same code revision.
+- Run only one instance of each bot token and only one PLAYER live-call
+  controller for a given deployment. Multiple active pollers for the same bot
+  token can conflict.
+- Keep `/var/lib/mlbb` backed up with the services stopped or with a
+  SQLite-consistent backup method. Test restoration before relying on it.
+  Database backups and Telethon session files are sensitive.
+- Restrict PLAYER's outbound network access at the host firewall/container
+  boundary. Block loopback, private, link-local, and cloud-metadata destinations
+  to mitigate SSRF through media URLs. Application URL checks alone are not a
+  complete network sandbox.
+- Configure log retention and disk-space alerts. Do not log bot tokens,
+  API hashes, session contents, or audio payloads.
+- These units are templates, not proof of deployment readiness. VPS acceptance
+  still needs controlled tests for group onboarding, moderation permissions,
+  queue commands, audio/video playback, pause/resume/skip, call closure,
+  Telegram reconnect, process restart, database persistence, and backup
+  restoration.
