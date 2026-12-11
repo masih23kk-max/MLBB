@@ -65,6 +65,20 @@ class PlayerQueueDisplayTests(unittest.TestCase):
             4096,
         )
 
+    def test_title_formatter_normalizes_newlines_and_bounds_user_supplied_titles(self):
+        from app.player_bot import _truncate_telegram_title
+
+        self.assertEqual(
+            _truncate_telegram_title("  Safe title\\nFake command  "),
+            "Safe title Fake command",
+        )
+        long_title = _truncate_telegram_title("🎵" * 3000)
+        self.assertTrue(long_title.endswith("…"))
+        self.assertLessEqual(
+            len(long_title.encode("utf-16-le")) // 2,
+            120,
+        )
+
     def test_multiline_title_is_normalized_to_one_queue_line(self):
         item = {
             "id": 43,
