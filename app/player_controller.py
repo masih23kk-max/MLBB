@@ -143,18 +143,18 @@ class PlayerController:
                 )
         states = self.state_loader()
         engine_capture_statuses = None
-        if any(
+        has_active_playback = any(
             is_allowed_group(state["chat_id"])
             and state["status"] in ("playing", "paused")
             for state in states
-        ):
+        )
+        if has_active_playback:
             try:
                 engine_capture_statuses = await asyncio.wait_for(
                     get_engine_capture_statuses(self.calls),
                     timeout=self._engine_probe_timeout,
                 )
-                if engine_capture_statuses is not None:
-                    self._engine_probe_failures = 0
+                self._engine_probe_failures = 0
             except Exception as exc:
                 self._engine_probe_failures += 1
                 logger.exception(
@@ -166,6 +166,8 @@ class PlayerController:
                     raise PlayerEngineHealthError(
                         "PLAYER engine status probe repeatedly failed"
                     ) from exc
+        else:
+            self._engine_probe_failures = 0
         current_chat_ids = set()
         for state in states:
             chat_id = state["chat_id"]
