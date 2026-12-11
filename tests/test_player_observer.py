@@ -314,6 +314,7 @@ class ObserverFrameMonitorTests(unittest.TestCase):
         self.assertFalse(state["receiving"])
         self.assertFalse(state["player_receiving"])
         self.assertFalse(state["participant_mapping_valid"])
+        self.assertIsNone(state["player_ssrc"])
         self.assertIsNone(state["last_frame_age_seconds"])
         self.assertIsNone(state["last_player_frame_age_seconds"])
         self.assertFalse(monitor.handle_update(None, SimpleNamespace(
