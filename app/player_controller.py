@@ -330,6 +330,30 @@ class PlayerController:
             if previous is None or previous[0] != "playing" or previous[1] is None:
                 await self._reconcile_once()
                 return False
+
+            # PyTgCalls stream-end updates contain only chat_id, not item_id.
+            # Before advancing, inspect the public outgoing capture state. If
+            # a replacement source is already ACTIVE/PAUSED, this callback is
+            # stale and must not consume the new queue item.
+            try:
+                capture_statuses = await asyncio.wait_for(
+                    get_engine_capture_statuses(self.calls),
+                    timeout=self._engine_probe_timeout,
+                )
+            except Exception:
+                logger.exception(
+                    "Could not verify outgoing capture before stream-end for chat %s; "
+                    "ignoring event to avoid skipping the current item",
+                    chat_id,
+                )
+                return False
+            if (capture_statuses is not None
+                    and capture_statuses.get(chat_id) in ("ACTIVE", "PAUSED")):
+                logger.info(
+                    "Ignoring stale stream-end event for chat %s; outgoing capture is %s",
+                    chat_id, capture_statuses[chat_id],
+                )
+                return False
             try:
                 result = self.advance_func(chat_id, previous[1])
             except Exception:
