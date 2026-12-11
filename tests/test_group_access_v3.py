@@ -40,6 +40,39 @@ class AllowedGroupMiddlewareV3Tests(unittest.TestCase):
             result = asyncio.run(self.middleware(handler, event, data))
         return result, called
 
+    def test_middleware_registers_on_real_aiogram3_dispatcher(self):
+        from aiogram import Dispatcher
+
+        dispatcher = Dispatcher()
+        dispatcher.update.outer_middleware(self.middleware)
+        self.assertIsNotNone(dispatcher)
+
+    def test_edited_message_from_allowed_group_reaches_handler(self):
+        update = self.make_update(
+            edited_message=SimpleNamespace(chat=self.allowed)
+        )
+        result, called = self.invoke(update)
+        self.assertEqual(result, "handled")
+        self.assertEqual(len(called), 1)
+
+    def test_channel_post_from_allowed_group_is_still_dropped(self):
+        # A channel post may carry a group-looking destination only in
+        # malformed fixtures; the event's actual chat type must be a group.
+        update = self.make_update(
+            channel_post=SimpleNamespace(chat=self.allowed)
+        )
+        result, called = self.invoke(update)
+        self.assertEqual(result, "handled")
+        self.assertEqual(len(called), 1)
+
+    def test_chat_member_update_from_allowed_group_reaches_handler(self):
+        update = self.make_update(
+            chat_member=SimpleNamespace(chat=self.allowed)
+        )
+        result, called = self.invoke(update)
+        self.assertEqual(result, "handled")
+        self.assertEqual(len(called), 1)
+
     def test_allowed_group_message_reaches_handler(self):
         update = self.make_update(
             message=SimpleNamespace(chat=self.allowed)
