@@ -39,7 +39,7 @@ class GuardOutputFormattingTests(unittest.TestCase):
     def test_blocked_word_list_is_bounded_and_normalized(self):
         from app.guard_bot import format_blocked_words
 
-        words = [("🎵" * 30) + "\\nforged line" for _ in range(200)]
+        words = [("🎵" * 30) + "\nforged line" for _ in range(200)]
         result = format_blocked_words(words)
 
         self.assertLessEqual(len(result.encode("utf-16-le")) // 2, 3500)
