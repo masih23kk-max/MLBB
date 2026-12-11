@@ -145,7 +145,7 @@ class GuardModerationCommandTests(unittest.TestCase):
         target = SimpleNamespace(id=77, is_bot=False, full_name="Member")
         message = self.make_message("unmute", target)
         message.bot.get_chat_member.return_value = SimpleNamespace(
-            status="member", is_member=True
+            status="restricted", is_member=True
         )
         message.bot.get_chat.return_value = SimpleNamespace(
             permissions=SimpleNamespace(
