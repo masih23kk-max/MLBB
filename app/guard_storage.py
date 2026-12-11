@@ -72,12 +72,20 @@ def ensure_group(chat_id, title):
                 "UPDATE groups SET title = ? WHERE chat_id = ?",
                 (normalized_title, chat_id),
             )
+        existing_settings = {
+            row["setting_key"]
+            for row in connection.execute(
+                "SELECT setting_key FROM group_settings WHERE chat_id = ?",
+                (chat_id,),
+            ).fetchall()
+        }
         for key, value in DEFAULT_SETTINGS.items():
-            connection.execute(
-                "INSERT OR IGNORE INTO group_settings "
-                "(chat_id, setting_key, setting_value) VALUES (?, ?, ?)",
-                (chat_id, key, value),
-            )
+            if key not in existing_settings:
+                connection.execute(
+                    "INSERT OR IGNORE INTO group_settings "
+                    "(chat_id, setting_key, setting_value) VALUES (?, ?, ?)",
+                    (chat_id, key, value),
+                )
 
 
 def get_setting(chat_id, key, default=None):
