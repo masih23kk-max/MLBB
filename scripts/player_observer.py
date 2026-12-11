@@ -10,12 +10,7 @@ import logging
 import os
 from pathlib import Path
 
-from dotenv import load_dotenv
-from telethon import TelegramClient
-from pytgcalls import PyTgCalls
-
 from app.player_observer import start_audio_observation
-from app.player_service import _restrict_session_file_permissions
 
 
 logger = logging.getLogger("mlbb.player_observer")
@@ -54,6 +49,15 @@ def parse_args(argv=None):
 
 
 async def run_observer(args):
+    try:
+        from telethon import TelegramClient
+        from pytgcalls import PyTgCalls
+        from app.player_service import _restrict_session_file_permissions
+    except ImportError as exc:
+        raise RuntimeError(
+            "Install the optional runtime with pip install -r requirements-player.txt"
+        ) from exc
+
     api_id = os.getenv("OBSERVER_API_ID", "").strip()
     api_hash = os.getenv("OBSERVER_API_HASH", "").strip()
     session_path = os.getenv(
@@ -117,6 +121,8 @@ async def run_observer(args):
 
 
 def main(argv=None):
+    from dotenv import load_dotenv
+
     logging.basicConfig(level=logging.INFO)
     load_dotenv(PROJECT_ROOT / ".env")
     args = parse_args(argv)
