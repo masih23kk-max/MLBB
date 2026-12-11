@@ -181,11 +181,14 @@ async def _is_sender_admin(message):
         member = await message.bot.get_chat_member(message.chat.id, sender.id)
         return getattr(member, "status", None) in ("creator", "administrator")
     except TelegramAPIError as exc:
+        # None means UNKNOWN, not "administrator". The handlers below skip
+        # destructive moderation for unknown identities to avoid deleting an
+        # administrator's message during a Telegram API outage.
         logger.warning(
-            "Could not verify sender role in chat %s; skipping moderation: %s",
+            "Sender role is unknown in chat %s; destructive moderation skipped: %s",
             message.chat.id, exc,
         )
-        return True
+        return None
 
 
 async def _safe_delete(message, action, details=""):
@@ -1456,7 +1459,7 @@ def create_guard_router():
             ensure_group(message.chat.id, message.chat.title)
             if get_setting(message.chat.id, "guard_enabled", "1") != "1":
                 return
-            if await _is_sender_admin(message):
+            if await _is_sender_admin(message) is not False:
                 return
             text_value = message.text or ""
             if (
@@ -1535,7 +1538,7 @@ def create_guard_router():
             )
             if not forward_lock and not media_lock and not caption_filters and not antispam_enabled:
                 return
-            if await _is_sender_admin(message):
+            if await _is_sender_admin(message) is not False:
                 return
             if forward_lock and is_forwarded_message(message):
                 await _safe_delete(message, "delete_forwarded", "forward lock enabled")
