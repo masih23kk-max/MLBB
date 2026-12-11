@@ -882,7 +882,7 @@ class GuardModerationCommandTests(unittest.TestCase):
                 await self.handlers["warning_management"](message)
 
         asyncio.run(run())
-        self.assertIn("۲", message.reply.await_args.args[0])
+        self.assertIn("2", message.reply.await_args.args[0])
         self.assertIn("ثبت گزارش مدیریتی", message.reply.await_args.args[0])
 
 
