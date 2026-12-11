@@ -76,14 +76,14 @@ async def start_audio_observation(calls, chat_id):
     This does not identify the sender by itself: correlate SSRCs against a
     controlled one-participant test call before using the result as acceptance.
     """
+    if isinstance(chat_id, bool) or not isinstance(chat_id, int):
+        raise ValueError("chat_id must be an integer")
     try:
         from pytgcalls.types import RecordStream
     except ImportError as exc:
         raise RuntimeError(
             "Observer mode requires the optional PyTgCalls runtime"
         ) from exc
-    if isinstance(chat_id, bool) or not isinstance(chat_id, int):
-        raise ValueError("chat_id must be an integer")
     monitor = ObserverFrameMonitor(chat_id)
     register_observer_frame_handler(calls, monitor)
     await calls.record(chat_id, RecordStream(audio=True))
