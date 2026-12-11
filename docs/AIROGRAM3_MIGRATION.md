@@ -89,7 +89,8 @@ VPS acceptance gate.
 
 ## Latest isolated CI validation
 
-- Latest complete test execution for the current migration changes: Python 3.8 and Python 3.11 each passed **513 tests (124 skipped)**.
+- Latest complete successful CI run: **#1029**, head `ec7cd2859261e7bfcd87aeae2ef2e57c4f084c6a`.
+- Python 3.8 and Python 3.11 each passed **513 tests (124 skipped)**.
 - Isolated aiogram 3.34.0 / Python 3.11 test groups passed:
   - **14** shared-access adapter tests
   - **84** GUARD Router tests
