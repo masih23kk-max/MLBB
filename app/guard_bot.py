@@ -181,12 +181,13 @@ def format_blocked_words(words, max_utf16_units=3500):
     header = "کلمات ممنوعه:"
     lines = [header]
     used_units = len(header.encode("utf-16-le")) // 2
+    notice = "… ادامه فهرست در این پیام نمایش داده نشد."
+    notice_units = len(notice.encode("utf-16-le")) // 2
+    content_limit = max_utf16_units - notice_units - 1
     for word in words:
         value = _truncate_utf16_text(word, 60)
         line_units = len(value.encode("utf-16-le")) // 2
-        if used_units + 1 + line_units > max_utf16_units:
-            notice = "… ادامه فهرست در این پیام نمایش داده نشد."
-            notice_units = len(notice.encode("utf-16-le")) // 2
+        if used_units + 1 + line_units > content_limit:
             if used_units + 1 + notice_units <= max_utf16_units:
                 lines.append(notice)
             break
@@ -200,14 +201,15 @@ def format_warning_history(total, history, max_utf16_units=3500):
     header = "تعداد کل اخطارها: {}".format(total)
     lines = [header]
     used_units = len(header.encode("utf-16-le")) // 2
+    notice = "… ادامه سوابق در این پیام نمایش داده نشد."
+    notice_units = len(notice.encode("utf-16-le")) // 2
+    content_limit = max_utf16_units - notice_units - 1
     for index, item in enumerate(history, 1):
         reason = _truncate_utf16_text(item.get("reason") or "بدون توضیح", 180)
         created_at = _truncate_utf16_text(item.get("created_at", ""), 40)
         line = "{}. {} | {}".format(index, reason, created_at)
         line_units = len(line.encode("utf-16-le")) // 2
-        if used_units + 1 + line_units > max_utf16_units:
-            notice = "… ادامه سوابق در این پیام نمایش داده نشد."
-            notice_units = len(notice.encode("utf-16-le")) // 2
+        if used_units + 1 + line_units > content_limit:
             if used_units + 1 + notice_units <= max_utf16_units:
                 lines.append(notice)
             break
