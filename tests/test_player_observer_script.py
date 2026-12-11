@@ -41,6 +41,25 @@ class PlayerObserverCliTests(unittest.TestCase):
                 with self.assertRaises(Exception):
                     positive_float(value)
 
+    def test_connected_observer_is_allowed_to_emit_snapshot(self):
+        from unittest.mock import Mock
+        from scripts.player_observer import ensure_observer_connected
+
+        client = Mock()
+        client.is_connected.return_value = True
+        ensure_observer_connected(client)
+        client.is_connected.assert_called_once_with()
+
+    def test_disconnected_observer_fails_closed(self):
+        from unittest.mock import Mock
+        from scripts.player_observer import ensure_observer_connected
+
+        client = Mock()
+        client.is_connected.return_value = False
+        with self.assertRaisesRegex(RuntimeError, "connection was lost"):
+            ensure_observer_connected(client)
+        client.is_connected.assert_called_once_with()
+
 
 if __name__ == "__main__":
     unittest.main()
