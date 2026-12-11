@@ -1082,7 +1082,7 @@ class GuardRouterV3Tests(unittest.TestCase):
         message = self.make_moderation_message("blocked phrase")
         message.bot.get_chat_member.return_value = SimpleNamespace(status="member")
         settings = {"guard_enabled": "1", "wordfilter_enabled": "1"}
-        with patch.object(
+        with patch.object(self.module, "ensure_group"), patch.object(
             self.module, "get_setting",
             side_effect=lambda chat_id, key, default="0": settings.get(key, default),
         ), patch.object(
@@ -1100,7 +1100,7 @@ class GuardRouterV3Tests(unittest.TestCase):
         message = self.make_moderation_message("blocked phrase")
         message.bot.get_chat_member.side_effect = TelegramUnavailable("offline")
         settings = {"guard_enabled": "1", "wordfilter_enabled": "1"}
-        with patch.object(self.module, "TelegramAPIError", TelegramUnavailable), patch.object(
+        with patch.object(self.module, "TelegramAPIError", TelegramUnavailable), patch.object(self.module, "ensure_group"), patch.object(
             self.module, "get_setting",
             side_effect=lambda chat_id, key, default="0": settings.get(key, default),
         ), patch.object(
@@ -1114,7 +1114,7 @@ class GuardRouterV3Tests(unittest.TestCase):
             "blocked phrase", sender_chat=SimpleNamespace(id=-100777)
         )
         settings = {"guard_enabled": "1", "wordfilter_enabled": "1"}
-        with patch.object(
+        with patch.object(self.module, "ensure_group"), patch.object(
             self.module, "get_setting",
             side_effect=lambda chat_id, key, default="0": settings.get(key, default),
         ), patch.object(
@@ -1150,7 +1150,7 @@ class GuardRouterV3Tests(unittest.TestCase):
         message.photo = [SimpleNamespace(file_unique_id="photo-1")]
         message.bot.get_chat_member.return_value = SimpleNamespace(status="member")
         settings = {"guard_enabled": "1", "medialock_enabled": "1"}
-        with patch.object(
+        with patch.object(self.module, "ensure_group"), patch.object(
             self.module, "get_setting",
             side_effect=lambda chat_id, key, default="0": settings.get(key, default),
         ):
@@ -1165,7 +1165,7 @@ class GuardRouterV3Tests(unittest.TestCase):
         message.photo = [SimpleNamespace(file_unique_id="photo-2")]
         message.bot.get_chat_member.return_value = SimpleNamespace(status="member")
         settings = {"guard_enabled": "1", "antilink_enabled": "1"}
-        with patch.object(
+        with patch.object(self.module, "ensure_group"), patch.object(
             self.module, "get_setting",
             side_effect=lambda chat_id, key, default="0": settings.get(key, default),
         ), patch.object(
@@ -1181,7 +1181,7 @@ class GuardRouterV3Tests(unittest.TestCase):
         message.photo = [SimpleNamespace(file_unique_id="photo-3")]
         message.bot.get_chat_member.return_value = SimpleNamespace(status="administrator")
         settings = {"guard_enabled": "1", "medialock_enabled": "1"}
-        with patch.object(
+        with patch.object(self.module, "ensure_group"), patch.object(
             self.module, "get_setting",
             side_effect=lambda chat_id, key, default="0": settings.get(key, default),
         ):
@@ -1196,7 +1196,7 @@ class GuardRouterV3Tests(unittest.TestCase):
         message.photo = [SimpleNamespace(file_unique_id="photo-stable")]
         message.bot.get_chat_member.return_value = SimpleNamespace(status="member")
         settings = {"guard_enabled": "1", "antispam_enabled": "1"}
-        with patch.object(
+        with patch.object(self.module, "ensure_group"), patch.object(
             self.module, "get_setting",
             side_effect=lambda chat_id, key, default="0": settings.get(key, default),
         ), patch.object(
