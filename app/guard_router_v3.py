@@ -14,7 +14,8 @@ from aiogram.types import Message
 from app.guard_storage import (
     ensure_group, get_setting, get_group_stats, get_moderation_log,
     set_setting, log_action, add_blocked_word, remove_blocked_word,
-    list_blocked_words,
+    list_blocked_words, add_warning, count_warnings, get_warning_history,
+    clear_warnings,
 )
 
 logger = logging.getLogger(__name__)
@@ -65,6 +66,69 @@ def format_blocked_words(words, max_utf16_units=3500):
         lines.append(value)
         used_units += 1 + line_units
     return "\n".join(lines)
+
+
+def _moderation_actor_id(message):
+    sender_chat = getattr(message, "sender_chat", None)
+    if sender_chat is not None:
+        return getattr(sender_chat, "id", None)
+    return getattr(getattr(message, "from_user", None), "id", None)
+
+
+def _is_protected_warning_target(target, actor_id=None, member=None):
+    if target is None or bool(getattr(target, "is_bot", False)):
+        return True
+    target_id = getattr(target, "id", None)
+    if target_id is None or (actor_id is not None and target_id == actor_id):
+        return True
+    return member is not None and getattr(member, "status", None) in (
+        "creator", "administrator"
+    )
+
+
+def _is_active_group_member(member):
+    status = getattr(member, "status", None)
+    return status == "member" or (
+        status == "restricted" and bool(getattr(member, "is_member", False))
+    )
+
+
+def format_warning_history(total, history, max_utf16_units=3500):
+    """Format recent warning history within Telegram's message-size ceiling."""
+    header = "تعداد کل اخطارها: {}".format(total)
+    notice = "… ادامه سوابق در این پیام نمایش داده نشد."
+    notice_units = len(notice.encode("utf-16-le")) // 2
+    lines = [header]
+    used_units = len(header.encode("utf-16-le")) // 2
+    content_limit = max_utf16_units - notice_units - 1
+    for index, item in enumerate(history, 1):
+        reason = _truncate_utf16_text(item.get("reason") or "بدون توضیح", 180)
+        created_at = _truncate_utf16_text(item.get("created_at", ""), 40)
+        line = "{}. {} | {}".format(index, reason, created_at)
+        line_units = len(line.encode("utf-16-le")) // 2
+        if used_units + 1 + line_units > content_limit:
+            if used_units + 1 + notice_units <= max_utf16_units:
+                lines.append(notice)
+            break
+        lines.append(line)
+        used_units += 1 + line_units
+    return "\n".join(lines)
+
+
+async def reply_moderation_completion(message, success_text, audit_saved=True):
+    if not audit_saved:
+        success_text += (
+            "\n⚠️ عملیات انجام شد، اما ثبت گزارش مدیریتی در پایگاه‌داده ناموفق بود."
+        )
+    try:
+        await message.answer(success_text)
+        return True
+    except TelegramAPIError:
+        logger.exception(
+            "GUARD action completed in chat %s but confirmation could not be sent",
+            message.chat.id,
+        )
+        return False
 
 
 def format_moderation_log(entries, max_utf16_units=3500):
@@ -473,5 +537,221 @@ def create_guard_router():
                 success_text +
                 "\n⚠️ تغییر انجام شد، اما ثبت گزارش مدیریتی در پایگاه‌داده ناموفق بود."
             )
+
+
+    @router.message(Command("warn"))
+    async def warn_user(message: Message):
+        if not await require_admin(message):
+            return
+        reply = getattr(message, "reply_to_message", None)
+        target = getattr(reply, "from_user", None) if reply else None
+        if reply is None or getattr(reply, "sender_chat", None) is not None or target is None:
+            await message.answer(
+                "برای اخطار، روی پیام کاربر ریپلای کن و /warn بفرست."
+            )
+            return
+        actor_id = _moderation_actor_id(message)
+        if _is_protected_warning_target(target, actor_id):
+            await message.answer("برای این کاربر نمی‌توان اخطار ثبت کرد.")
+            return
+        try:
+            target_member = await message.bot.get_chat_member(
+                message.chat.id, target.id
+            )
+        except TelegramAPIError as exc:
+            logger.warning(
+                "Could not verify warning target role in chat %s for user %s: %s",
+                message.chat.id, target.id, exc,
+            )
+            await message.answer(
+                "وضعیت کاربر در گروه بررسی نشد؛ برای جلوگیری از اخطار اشتباهی، "
+                "هیچ اخطاری ثبت نشد."
+            )
+            return
+        if _is_protected_warning_target(target, actor_id, target_member):
+            await message.answer("برای مدیران گروه اخطار ثبت نمی‌شود.")
+            return
+        if not _is_active_group_member(target_member):
+            await message.answer(
+                "این کاربر در حال حاضر عضو فعال گروه نیست؛ اخطاری ثبت نشد."
+            )
+            return
+        parts = (message.text or "").split(maxsplit=1)
+        reason = (parts[1].strip() if len(parts) > 1 else "بدون توضیح")[:500]
+        try:
+            add_warning(message.chat.id, target.id, actor_id, reason)
+        except sqlite3.Error:
+            logger.exception(
+                "Could not save warning in chat %s for user %s",
+                message.chat.id, target.id,
+            )
+            await message.answer(
+                "ثبت اخطار به‌دلیل خطای پایگاه‌داده انجام نشد؛ "
+                "هیچ اخطاری ثبت‌شده اعلام نمی‌شود."
+            )
+            return
+        try:
+            total = count_warnings(message.chat.id, target.id)
+        except sqlite3.Error:
+            logger.exception(
+                "Warning saved but count failed in chat %s for user %s",
+                message.chat.id, target.id,
+            )
+            audit_saved = True
+            try:
+                log_action(message.chat.id, actor_id, target.id, "warn", reason)
+            except sqlite3.Error:
+                audit_saved = False
+            await reply_moderation_completion(
+                message,
+                "اخطار ثبت شد، اما شمارش سوابق به‌دلیل خطای پایگاه‌داده ممکن نشد.",
+                audit_saved,
+            )
+            return
+        audit_saved = True
+        try:
+            log_action(message.chat.id, actor_id, target.id, "warn", reason)
+        except sqlite3.Error:
+            audit_saved = False
+            logger.exception(
+                "Warning saved but audit logging failed in chat %s for user %s",
+                message.chat.id, target.id,
+            )
+        try:
+            limit = int(get_setting(message.chat.id, "warning_limit", "3"))
+        except sqlite3.Error:
+            logger.exception(
+                "Warning saved but warning limit could not be read for chat %s",
+                message.chat.id,
+            )
+            await reply_moderation_completion(
+                message,
+                "اخطار ثبت شد و تعداد سوابق {} است؛ اما خواندن سقف اخطار "
+                "به‌دلیل خطای پایگاه‌داده ممکن نشد.".format(total),
+                audit_saved,
+            )
+            return
+        response = "به {} اخطار داده شد. تعداد اخطارها: {}/{}.".format(
+            getattr(target, "full_name", str(target.id)), total, limit
+        )
+        if total >= limit:
+            response += (
+                "\nبه سقف اخطار رسیده است؛ مدیران می‌توانند با بررسی سوابق، "
+                "درباره محدودسازی تصمیم بگیرند."
+            )
+        await reply_moderation_completion(message, response, audit_saved)
+
+    @router.message(Command("warnlimit"))
+    async def set_warning_limit(message: Message):
+        if not await require_admin(message):
+            return
+        try:
+            ensure_group(message.chat.id, message.chat.title)
+        except sqlite3.Error:
+            logger.exception(
+                "Could not initialize warning settings for chat %s",
+                message.chat.id,
+            )
+            await message.answer(
+                "تنظیم سقف اخطار به‌دلیل خطای پایگاه‌داده انجام نشد."
+            )
+            return
+        parts = (message.text or "").split(maxsplit=1)
+        raw_limit = parts[1].strip() if len(parts) > 1 else ""
+        try:
+            limit = int(raw_limit)
+        except (TypeError, ValueError):
+            await message.answer("روش استفاده: /warnlimit 3 (عدد بین ۲ تا ۱۰)")
+            return
+        if limit < 2 or limit > 10:
+            await message.answer("سقف اخطار باید عددی بین ۲ تا ۱۰ باشد.")
+            return
+        try:
+            set_setting(message.chat.id, "warning_limit", str(limit))
+        except (sqlite3.Error, ValueError):
+            logger.exception(
+                "Could not save warning limit for chat %s", message.chat.id
+            )
+            await message.answer("ذخیره سقف اخطار انجام نشد؛ مقدار قبلی حفظ شد.")
+            return
+        actor_id = _moderation_actor_id(message)
+        audit_saved = True
+        try:
+            log_action(
+                message.chat.id, actor_id, None, "set_warning_limit", str(limit)
+            )
+        except sqlite3.Error:
+            audit_saved = False
+            logger.exception(
+                "Warning limit changed in chat %s but audit logging failed",
+                message.chat.id,
+            )
+        await reply_moderation_completion(
+            message,
+            "سقف اخطار این گروه روی {} تنظیم شد.".format(limit),
+            audit_saved,
+        )
+
+    @router.message(Command("warns", "clearwarns"))
+    async def warning_management(message: Message):
+        if not await require_admin(message):
+            return
+        reply = getattr(message, "reply_to_message", None)
+        target = getattr(reply, "from_user", None) if reply else None
+        if reply is None or getattr(reply, "sender_chat", None) is not None or target is None:
+            await message.answer("این دستور را در پاسخ به پیام کاربر بفرست.")
+            return
+        if bool(getattr(target, "is_bot", False)):
+            await message.answer("برای ربات‌ها سابقه اخطار نمایش داده نمی‌شود.")
+            return
+        command_text = (message.text or "").split(maxsplit=1)[0]
+        command = command_text.split("@", 1)[0].lstrip("/").lower()
+        if command == "clearwarns":
+            try:
+                removed = clear_warnings(message.chat.id, target.id)
+            except sqlite3.Error:
+                logger.exception(
+                    "Could not clear warnings in chat %s for user %s",
+                    message.chat.id, target.id,
+                )
+                await message.answer(
+                    "پاک‌کردن سوابق اخطار به‌دلیل خطای پایگاه‌داده انجام نشد."
+                )
+                return
+            actor_id = _moderation_actor_id(message)
+            audit_saved = True
+            try:
+                log_action(
+                    message.chat.id, actor_id, target.id, "clear_warnings",
+                    "removed={}".format(removed),
+                )
+            except sqlite3.Error:
+                audit_saved = False
+                logger.exception(
+                    "Warnings cleared in chat %s for user %s but audit failed",
+                    message.chat.id, target.id,
+                )
+            await reply_moderation_completion(
+                message,
+                "تعداد {} اخطار از سوابق کاربر پاک شد.".format(removed),
+                audit_saved,
+            )
+            return
+        try:
+            total = count_warnings(message.chat.id, target.id)
+            history = get_warning_history(message.chat.id, target.id, limit=5)
+        except sqlite3.Error:
+            logger.exception(
+                "Could not read warning history in chat %s for user %s",
+                message.chat.id, target.id,
+            )
+            await message.answer(
+                "خواندن سوابق اخطار به‌دلیل خطای پایگاه‌داده ممکن نشد."
+            )
+            return
+        if not history:
+            await message.answer("این کاربر در این گروه اخطاری ندارد.")
+            return
+        await message.answer(format_warning_history(total, history))
 
     return router
