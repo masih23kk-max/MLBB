@@ -41,6 +41,7 @@ class PlayerController:
         self._engine_probe_grace_until = {}
         self.retry_base_delay = 1.0
         self.retry_max_delay = 30.0
+        self._reconcile_failure_attempts = 0
         self.stream_transition_guard = 1.5
         # Serialize DB transitions and engine commands per controller instance.
         # This prevents concurrent poll/event handlers from applying stale state.
@@ -380,16 +381,27 @@ class PlayerController:
             self._engine_probe_failures = 0
 
     async def run(self):
-        """Continuously synchronize the database state with Telegram calls."""
+        """Continuously synchronize saved state, backing off on global failures."""
         while True:
+            delay = self.interval
             try:
                 await self.reconcile_once()
+                self._reconcile_failure_attempts = 0
             except PlayerEngineHealthError:
                 logger.exception("PLAYER engine health probe is unavailable; stopping service")
                 raise
             except Exception:
-                logger.exception("PLAYER controller reconciliation failed")
-            await asyncio.sleep(self.interval)
+                self._reconcile_failure_attempts += 1
+                delay = min(
+                    self.retry_base_delay
+                    * (2 ** (self._reconcile_failure_attempts - 1)),
+                    self.retry_max_delay,
+                )
+                logger.exception(
+                    "PLAYER controller reconciliation failed; retrying in %.1f seconds",
+                    delay,
+                )
+            await asyncio.sleep(delay)
 
 
 def register_stream_end_handler(calls, controller):
