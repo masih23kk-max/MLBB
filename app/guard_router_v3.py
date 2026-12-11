@@ -5,21 +5,16 @@ both bots and their lifecycle have completed migration.
 """
 import asyncio
 import functools
-import asyncio
-import functools
 import logging
 import sqlite3
-from datetime import datetime, timedelta
-import asyncio
 from datetime import datetime, timedelta
 
 from aiogram import Router
 from aiogram.exceptions import TelegramBadRequest as BadRequest, TelegramAPIError
 from aiogram.filters import Command
-from aiogram.types import ChatPermissions, Message, ChatPermissions
+from aiogram.types import ChatPermissions, Message
 
 from app.group_access_v3 import is_allowed_group
-from app.moderation import build_unmute_permissions, parse_duration
 from app.moderation import build_unmute_permissions, parse_duration
 
 from app.guard_storage import (
@@ -78,33 +73,6 @@ def format_blocked_words(words, max_utf16_units=3500):
         lines.append(value)
         used_units += 1 + line_units
     return "\n".join(lines)
-
-
-_target_moderation_locks = {}
-
-
-def serialize_target_moderation(handler):
-    """Serialize moderation operations for the same group member."""
-    @functools.wraps(handler)
-    async def wrapped(message, *args, **kwargs):
-        chat = getattr(message, "chat", None)
-        reply = getattr(message, "reply_to_message", None)
-        target = getattr(reply, "from_user", None) if reply else None
-        if chat is None or target is None:
-            return await handler(message, *args, **kwargs)
-        key = (chat.id, target.id)
-        entry = _target_moderation_locks.get(key)
-        if entry is None:
-            entry = {"lock": asyncio.Lock(), "users": 0}
-            _target_moderation_locks[key] = entry
-        entry["users"] += 1
-        try:
-            async with entry["lock"]:
-                return await handler(message, *args, **kwargs)
-        finally:
-            entry["users"] -= 1
-            if entry["users"] == 0 and not entry["lock"].locked():
-                _target_moderation_locks.pop(key, None)
 
 
 def _moderation_actor_id(message):
@@ -193,7 +161,7 @@ def _is_protected_moderation_target(target, actor_id=None, member=None):
     )
 
 
-def _reply_target(message, instruction):
+def _reply_target(message, instruction=None):
     reply = getattr(message, "reply_to_message", None)
     if (
         reply is None or getattr(reply, "sender_chat", None) is not None
@@ -230,17 +198,6 @@ async def _verify_ban_state(bot, chat_id, user_id, expected_banned):
     is_banned = getattr(member, "status", None) == "kicked"
     return is_banned is expected_banned
 
-
-def serialize_target_moderation(handler):
-    """Serialize state-changing moderation for the same group/user pair."""
-    @functools.wraps(handler)
-    async def wrapped(message):
-        target = _reply_target(message)
-        if target is None:
-            return await handler(message)
-        async with _get_moderation_lock(message.chat.id, target.id):
-            return await handler(message)
-    return wrapped
 
 
 def format_moderation_log(entries, max_utf16_units=3500):
@@ -1192,179 +1149,4 @@ def create_guard_router():
                 )
 
 
-    @router.message(Command("mute"))
-    @serialize_target_moderation
-    async def mute_user(message: Message):
-        if not await require_admin(message):
-            return
-        reply = getattr(message, "reply_to_message", None)
-        target = getattr(reply, "from_user", None) if reply else None
-        if reply is None or getattr(reply, "sender_chat", None) is not None or target is None:
-            await message.answer(
-                "برای سکوت، روی پیام عضو ریپلای کن و مثلاً /mute 10m بفرست."
-            )
-            return
-        actor_id = _moderation_actor_id(message)
-        if _is_protected_warning_target(target, actor_id):
-            await message.answer("نمی‌توان این کاربر را بی‌صدا کرد.")
-            return
-        parts = (message.text or "").split(maxsplit=1)
-        duration_text = parts[1].strip() if len(parts) > 1 else ""
-        seconds = parse_duration(duration_text)
-        if seconds is None:
-            await message.answer(
-                "مدت نامعتبر است. نمونه: /mute 10m یا /mute 1h30m "
-                "(از ۱ دقیقه تا ۳۰ روز)."
-            )
-            return
-
-        snapshot_saved = False
-        restriction_request_attempted = False
-        restriction_applied = False
-        try:
-            target_member = await message.bot.get_chat_member(
-                message.chat.id, target.id
-            )
-            if _is_protected_warning_target(target, actor_id, target_member):
-                await message.answer("امکان بی‌صدا کردن مدیران گروه وجود ندارد.")
-                return
-            if getattr(target_member, "status", None) != "member":
-                await message.answer(
-                    "این کاربر از قبل محدودیت یا وضعیت عضویت ویژه دارد؛ "
-                    "برای حفظ دسترسی‌های اختصاصی او، سکوت جدید انجام نشد."
-                )
-                return
-            chat = await message.bot.get_chat(message.chat.id)
-            original_permissions = build_unmute_permissions(
-                getattr(chat, "permissions", None)
-            )
-            if original_permissions is None:
-                await message.answer(
-                    "مجوزهای فعلی گروه کامل دریافت نشد؛ برای جلوگیری از تغییر "
-                    "ناخواسته دسترسی‌ها، سکوت انجام نشد."
-                )
-                return
-            ensure_group(message.chat.id, message.chat.title)
-            save_mute_permissions(message.chat.id, target.id, original_permissions)
-            snapshot_saved = True
-            until = datetime.utcnow() + timedelta(seconds=seconds)
-            restriction_request_attempted = True
-            await message.bot.restrict_chat_member(
-                message.chat.id,
-                target.id,
-                permissions=ChatPermissions(
-                    can_send_messages=False,
-                    can_send_audios=False,
-                    can_send_documents=False,
-                    can_send_photos=False,
-                    can_send_videos=False,
-                    can_send_video_notes=False,
-                    can_send_voice_notes=False,
-                    can_send_polls=False,
-                    can_send_other_messages=False,
-                    can_add_web_page_previews=False,
-                ),
-                until_date=until,
-            )
-            restriction_applied = True
-            audit_saved = True
-            try:
-                log_action(
-                    message.chat.id, actor_id, target.id, "mute",
-                    "duration_seconds={}".format(seconds),
-                )
-            except sqlite3.Error:
-                audit_saved = False
-                logger.exception(
-                    "Mute completed in chat %s for user %s but audit failed",
-                    message.chat.id, target.id,
-                )
-            await reply_moderation_completion(
-                message,
-                "{} به مدت {} بی‌صدا شد.".format(
-                    getattr(target, "full_name", str(target.id)), duration_text
-                ),
-                audit_saved,
-            )
-        except sqlite3.Error:
-            if snapshot_saved and not restriction_applied:
-                try:
-                    delete_mute_permissions(message.chat.id, target.id)
-                except sqlite3.Error:
-                    logger.exception(
-                        "Could not roll back mute snapshot for chat %s user %s",
-                        message.chat.id, target.id,
-                    )
-            logger.exception(
-                "Could not save mute permission snapshot in chat %s",
-                message.chat.id,
-            )
-            await message.answer(
-                "ثبت امن وضعیت دسترسی کاربر انجام نشد؛ سکوت اعمال نشد."
-            )
-        except ValueError:
-            if snapshot_saved and not restriction_applied:
-                try:
-                    delete_mute_permissions(message.chat.id, target.id)
-                except sqlite3.Error:
-                    logger.exception(
-                        "Could not remove invalid mute snapshot for chat %s user %s",
-                        message.chat.id, target.id,
-                    )
-            logger.exception(
-                "Invalid mute permission snapshot in chat %s for user %s",
-                message.chat.id, target.id,
-            )
-            await message.answer(
-                "اطلاعات دسترسی گروه برای ثبت امن سکوت معتبر نبود؛ هیچ محدودیتی اعمال نشد."
-            )
-        except TelegramBadRequest as exc:
-            if snapshot_saved and not restriction_applied:
-                try:
-                    delete_mute_permissions(message.chat.id, target.id)
-                except sqlite3.Error:
-                    logger.exception(
-                        "Could not remove rejected mute snapshot for chat %s user %s",
-                        message.chat.id, target.id,
-                    )
-            if restriction_request_attempted:
-                logger.info(
-                    "Mute request rejected in chat %s for user %s: %s",
-                    message.chat.id, target.id, exc,
-                )
-                await message.answer(
-                    "درخواست سکوت از طرف تلگرام رد شد. دسترسی Restrict members "
-                    "ربات و وضعیت عضو را بررسی کن."
-                )
-            else:
-                logger.warning(
-                    "Mute precondition lookup failed in chat %s for user %s: %s",
-                    message.chat.id, target.id, exc,
-                )
-                await message.answer(
-                    "بررسی اولیه وضعیت عضو یا مجوزهای گروه از تلگرام ناموفق بود؛ "
-                    "هیچ درخواست سکوتی ارسال نشد."
-                )
-        except TelegramAPIError as exc:
-            if not restriction_request_attempted:
-                logger.warning(
-                    "Could not verify mute preconditions in chat %s for user %s: %s",
-                    message.chat.id, target.id, exc,
-                )
-                await message.answer(
-                    "بررسی اولیه وضعیت عضو یا مجوزهای گروه ناموفق بود؛ "
-                    "هیچ درخواست سکوتی ارسال نشد. بعداً دوباره تلاش کن."
-                )
-                return
-            logger.warning(
-                "Mute outcome may be unknown in chat %s for user %s; "
-                "keeping permission snapshot: %s",
-                message.chat.id, target.id, exc,
-            )
-            await message.answer(
-                "پاسخ درخواست سکوت قطعی نبود؛ سابقه دسترسی قبلی حفظ شده است. "
-                "وضعیت عضو را بررسی کن و فقط اگر سکوت اعمال شده بود، "
-                "/unmute را اجرا کن."
-            )
-
-    return router
+        return router
