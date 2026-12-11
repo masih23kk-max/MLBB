@@ -53,7 +53,7 @@ class GuardRouterV3Tests(unittest.TestCase):
         dispatcher.include_router(self.router)
         self.assertIs(self.router.parent_router, dispatcher)
         self.assertEqual(self.router.name, "mlbb_guard")
-        self.assertEqual(len(self.router.message.handlers), 13)
+        self.assertEqual(len(self.router.message.handlers), 14)
 
     def test_start_help_handler_preserves_existing_help_response(self):
         from app.guard_router_v3 import GUARD_HELP_TEXT
@@ -607,7 +607,7 @@ class GuardRouterV3Tests(unittest.TestCase):
         message = self.make_mute_message("/mute 5s")
         with patch.object(self.module, "save_mute_permissions") as save:
             asyncio.run(self.handler("mute_user")(message))
-        message.bot.get_chat_member.assert_not_awaited()
+        message.bot.get_chat_member.assert_awaited_once_with(-100123, 55)
         save.assert_not_called()
         self.assertIn("مدت نامعتبر", message.answer.await_args.args[0])
 
