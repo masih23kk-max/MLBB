@@ -198,6 +198,7 @@ class PlayerController:
                 self._started_at.pop(chat_id, None)
                 self._observed_volume.pop(chat_id, None)
                 self._clear_retry(chat_id)
+                self._clear_volume_retry(chat_id)
 
     async def handle_stream_end(self, chat_id):
         """Advance the queue only if this event belongs to the current item."""
