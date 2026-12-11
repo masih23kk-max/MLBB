@@ -53,14 +53,32 @@ live under `/var/lib/mlbb`, a systemd-managed state directory with mode 0700.
    Never place real credentials in the repository or send them in chat.
    Do not configure observer credentials on production services.
 
-6. Copy the three unit files from `deploy/systemd/` into
+6. Before enabling any bot service, run the non-destructive Telegram preflight.
+   Load the protected environment file into the current shell, then execute the
+   check from the repository root:
+
+   ```bash
+   set -a
+   . /etc/mlbb/mlbb.env
+   set +a
+   .venv/bin/python -m scripts.telegram_preflight
+   result=$?
+   unset GUARD_BOT_TOKEN PLAYER_BOT_TOKEN PLAYER_API_HASH
+   exit "$result"
+   ```
+
+   It verifies both bot identities, group membership, and GUARD delete/restrict
+   permissions. It sends no messages and changes no Telegram settings. Do not
+   proceed if it reports a failure.
+
+7. Copy the three unit files from `deploy/systemd/` into
    `/etc/systemd/system/`, then reload systemd:
 
    ```bash
    sudo systemctl daemon-reload
    ```
 
-7. Only after the aiogram 3 migration acceptance gate is explicitly cleared,
+8. Only after the aiogram 3 migration acceptance gate is explicitly cleared,
    enable GUARD and PLAYER's queue bot. Enable the live-call service only after
    its credentials and separate Telegram account have been prepared. Do not
    run these commands before that approval:
@@ -71,7 +89,7 @@ live under `/var/lib/mlbb`, a systemd-managed state directory with mode 0700.
    sudo systemctl enable --now mlbb-player.service
    ```
 
-8. Inspect each service and its logs:
+9. Inspect each service and its logs:
 
    ```bash
    sudo systemctl status mlbb-guard mlbb-player-bot mlbb-player
