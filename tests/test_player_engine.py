@@ -49,7 +49,7 @@ class PlayerEngineTests(unittest.IsolatedAsyncioTestCase):
         engine = Mock()
         engine.play = AsyncMock(return_value="playing")
         with patch.object(
-            group_access, "ALLOWED_GROUP_IDS",
+            group_access_common, "ALLOWED_GROUP_IDS",
             frozenset({-100123, -100456})
         ):
             first = await play_source(
@@ -66,8 +66,8 @@ class PlayerEngineTests(unittest.IsolatedAsyncioTestCase):
     async def test_play_source_rejects_another_group_before_engine_call(self):
         engine = Mock()
         engine.play = AsyncMock()
-        with patch.object(group_access, "ALLOWED_GROUP_ID", -100123), patch.object(
-            group_access, "ALLOWED_GROUP_IDS", frozenset()
+        with patch.object(group_access_common, "ALLOWED_GROUP_ID", -100123), patch.object(
+            group_access_common, "ALLOWED_GROUP_IDS", frozenset()
         ):
             with self.assertRaisesRegex(ValueError, "configured MLBB group"):
                 await play_source(
@@ -76,15 +76,15 @@ class PlayerEngineTests(unittest.IsolatedAsyncioTestCase):
         engine.play.assert_not_awaited()
 
     async def test_play_source_rejects_local_network_urls(self):
-        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001), patch.object(
-            group_access, "ALLOWED_GROUP_IDS", frozenset()
+        with patch.object(group_access_common, "ALLOWED_GROUP_ID", -1001), patch.object(
+            group_access_common, "ALLOWED_GROUP_IDS", frozenset()
         ):
             with self.assertRaisesRegex(ValueError, "private or reserved"):
                 await play_source(Mock(), -1001, "http://127.0.0.1/private")
 
     async def test_play_source_rejects_invalid_chat_id(self):
-        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001), patch.object(
-            group_access, "ALLOWED_GROUP_IDS", frozenset()
+        with patch.object(group_access_common, "ALLOWED_GROUP_ID", -1001), patch.object(
+            group_access_common, "ALLOWED_GROUP_IDS", frozenset()
         ):
             with self.assertRaisesRegex(ValueError, "chat_id must be an integer"):
                 await play_source(Mock(), "not-an-id", "https://example.test/audio.mp3")
