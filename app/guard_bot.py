@@ -842,6 +842,8 @@ def build_dispatcher(bot):
             await message.reply("برای این کاربر نمی‌توان رفع سکوت انجام داد.")
             return
         permissions_restored = False
+        unmute_request_attempted = False
+        restored_permissions = None
         try:
             target_member = await message.bot.get_chat_member(message.chat.id, target.id)
             if is_protected_moderation_target(target, get_moderation_actor_id(message), target_member):
@@ -896,6 +898,7 @@ def build_dispatcher(bot):
             except (TypeError, ValueError):
                 await message.reply("اطلاعات دسترسی ذخیره‌شده معتبر نیست؛ رفع سکوت انجام نشد.")
                 return
+            unmute_request_attempted = True
             await message.bot.restrict_chat_member(
                 message.chat.id, target.id, permissions=permissions,
             )
@@ -929,6 +932,10 @@ def build_dispatcher(bot):
         except TelegramAPIError as exc:
             if permissions_restored:
                 logger.warning("Unmute succeeded in chat %s for user %s but confirmation handling failed: %s", message.chat.id, target.id, exc)
+                return
+            if not unmute_request_attempted:
+                logger.warning("Could not verify unmute preconditions in chat %s for user %s: %s", message.chat.id, target.id, exc)
+                await message.reply("بررسی اولیه وضعیت عضو ناموفق بود؛ هیچ درخواست رفع سکوتی ارسال نشد. بعداً دوباره تلاش کن.")
                 return
             # A timeout may happen after Telegram applied the restored
             # permissions. Verify the actual member state before reporting.
