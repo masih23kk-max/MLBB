@@ -1,5 +1,6 @@
 """Validation helpers for user-supplied media URLs."""
 import ipaddress
+import socket
 from urllib.parse import urlsplit
 
 
@@ -32,6 +33,17 @@ def validate_media_source(source):
         address = ipaddress.ip_address(host)
     except ValueError:
         address = None
+
+    # Some URL/network stacks accept legacy IPv4 spellings that ipaddress
+    # intentionally rejects (single-integer, shortened, octal or hex forms).
+    # inet_aton parses those forms to their actual 32-bit address so they
+    # cannot disguise loopback/private destinations as ordinary DNS names.
+    if address is None:
+        try:
+            address = ipaddress.ip_address(socket.inet_aton(host))
+        except (OSError, ValueError, UnicodeError):
+            address = None
+
     if address is not None and not address.is_global:
         raise ValueError("private or reserved IP addresses are not allowed")
     return source
