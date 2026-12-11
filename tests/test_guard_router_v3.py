@@ -71,10 +71,7 @@ class GuardRouterV3Tests(unittest.TestCase):
         class TelegramUnavailable(Exception):
             pass
         message = self.make_message()
-        message.bot.get_chat_member.side_effect = [
-            SimpleNamespace(status="administrator"),
-            TelegramUnavailable("offline"),
-        ]
+        message.bot.get_chat_member.side_effect = TelegramUnavailable("offline")
         with patch.object(self.module, "TelegramAPIError", TelegramUnavailable):
             self.assertFalse(asyncio.run(self.module.is_group_admin(message)))
 
