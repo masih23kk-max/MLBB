@@ -73,6 +73,8 @@ class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
         self.calls.change_volume_call.side_effect = [RuntimeError("temporary"), None]
         await self.controller.reconcile_once()
         self.assertNotIn(-1001, self.controller._observed_volume)
+        self.assertEqual(self.calls.change_volume_call.await_count, 1)
+        self.controller._volume_retry_after[-1001] = time.monotonic() - 1
         await self.controller.reconcile_once()
         self.calls.change_volume_call.assert_awaited_with(-1001, 40)
         self.assertEqual(self.controller._observed_volume[-1001], 40)
