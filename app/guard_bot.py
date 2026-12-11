@@ -708,6 +708,10 @@ def build_dispatcher(bot):
                     "مجوزهای فعلی گروه کامل دریافت نشد؛ برای جلوگیری از تغییر ناخواسته دسترسی‌ها، سکوت انجام نشد."
                 )
                 return
+            # A group can already contain the bot when the process is deployed,
+            # without a fresh my_chat_member update. Ensure the parent row exists
+            # before saving the FK-protected permission snapshot.
+            ensure_group(message.chat.id, message.chat.title)
             save_mute_permissions(message.chat.id, target.id, original_permissions)
             snapshot_saved = True
             until = datetime.utcnow() + timedelta(seconds=seconds)
@@ -815,7 +819,7 @@ def build_dispatcher(bot):
                 await reply_moderation_completion(
                     message,
                     "دسترسی‌های قبلی کاربر بازگردانده شد.",
-                    warning_text="پاک‌سازی سابقه ذخیره‌شده و ثبت گزارش مدیریتی در پایگاه‌داده ناموفق بود. دستور /unmute را بعداً دوباره اجرا کن.",
+                    warning_text="پاک‌سازی سابقه ذخیره‌شده در پایگاه‌داده ناموفق بود. دسترسی‌ها بازگردانده شده‌اند؛ دستور /unmute را بعداً دوباره اجرا کن تا سابقه پاک شود.",
                 )
             else:
                 await message.reply("بازیابی امن دسترسی‌ها به‌دلیل خطای پایگاه‌داده انجام نشد.")
