@@ -26,6 +26,8 @@ class PlayerController:
         self._observed_volume = {}
         self._retry_attempts = {}
         self._retry_after = {}
+        self._volume_retry_attempts = {}
+        self._volume_retry_after = {}
         self.retry_base_delay = 1.0
         self.retry_max_delay = 30.0
         self.stream_transition_guard = 1.5
@@ -47,6 +49,20 @@ class PlayerController:
         self._retry_attempts.pop(chat_id, None)
         self._retry_after.pop(chat_id, None)
 
+    def _schedule_volume_retry(self, chat_id):
+        attempts = self._volume_retry_attempts.get(chat_id, 0) + 1
+        self._volume_retry_attempts[chat_id] = attempts
+        delay = min(self.retry_base_delay * (2 ** (attempts - 1)), self.retry_max_delay)
+        self._volume_retry_after[chat_id] = time.monotonic() + delay
+        logger.warning(
+            "PLAYER will retry volume for chat %s in %.1f seconds (attempt %s)",
+            chat_id, delay, attempts,
+        )
+
+    def _clear_volume_retry(self, chat_id):
+        self._volume_retry_attempts.pop(chat_id, None)
+        self._volume_retry_after.pop(chat_id, None)
+
     async def handle_chat_update(self, chat_id):
         """Invalidate local call state after being kicked or leaving a call."""
         async with self._operation_lock:
@@ -56,6 +72,7 @@ class PlayerController:
             self._observed.pop(chat_id, None)
             self._started_at.pop(chat_id, None)
             self._observed_volume.pop(chat_id, None)
+            self._clear_volume_retry(chat_id)
             self._schedule_retry(chat_id)
             logger.warning(
                 "PLAYER call ended or was removed for chat %s; playback will be reconciled",
@@ -97,6 +114,7 @@ class PlayerController:
                 self._started_at.pop(chat_id, None)
                 self._observed_volume.pop(chat_id, None)
                 self._clear_retry(chat_id)
+                self._clear_volume_retry(chat_id)
                 continue
             current_chat_ids.add(chat_id)
             status = state["status"]
@@ -147,12 +165,17 @@ class PlayerController:
                         continue
                 if status in ("playing", "paused"):
                     volume = state.get("volume", 100)
-                    if self._observed_volume.get(chat_id) != volume:
+                    volume_retry_after = self._volume_retry_after.get(chat_id)
+                    if (self._observed_volume.get(chat_id) != volume
+                            and (volume_retry_after is None
+                                 or time.monotonic() >= volume_retry_after)):
                         try:
                             await self.calls.change_volume_call(chat_id, volume)
                             self._observed_volume[chat_id] = volume
+                            self._clear_volume_retry(chat_id)
                         except Exception:
                             logger.exception("Could not apply PLAYER volume for chat %s", chat_id)
+                            self._schedule_volume_retry(chat_id)
                 self._observed[chat_id] = (status, item_id)
                 self._clear_retry(chat_id)
             except Exception:
@@ -213,6 +236,8 @@ class PlayerController:
             self._observed_volume.clear()
             self._retry_attempts.clear()
             self._retry_after.clear()
+            self._volume_retry_attempts.clear()
+            self._volume_retry_after.clear()
 
     async def run(self):
         """Continuously synchronize the database state with Telegram calls."""
