@@ -15,8 +15,27 @@ jobs:
             python -m pip install --upgrade pip
             python -m pip install -r requirements.txt
       - run:
-          name: Run unit tests
-          command: python -m unittest discover -s tests -v
+          name: Run unit tests with failure diagnostics
+          command: |
+            set -o pipefail
+            echo "=== CI DIAGNOSTICS ==="
+            echo "Commit: $(git rev-parse HEAD)"
+            python --version
+            python - <<'PY'
+            import sys
+            import unittest
+
+            print("=== TEST DISCOVERY AND EXECUTION ===", flush=True)
+            suite = unittest.defaultTestLoader.discover("tests")
+            result = unittest.TextTestRunner(verbosity=2).run(suite)
+
+            if result.errors or result.failures:
+                print("\\n=== FAILURE DETAILS (INCLUDING TEST IDENTIFIERS) ===")
+                for test, traceback_text in result.errors + result.failures:
+                    print("\\nFAILED TEST:", test.id())
+                    print(traceback_text)
+            sys.exit(0 if result.wasSuccessful() else 1)
+            PY
 
 workflows:
   test:
