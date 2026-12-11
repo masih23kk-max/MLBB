@@ -49,6 +49,9 @@ class ObserverFrameMonitor:
         self.max_tracked_ssrcs = 64
         self._ssrc_to_user = {}
         self._user_to_ssrc = {}
+        self._participant_snapshot_loaded = False
+        self._participant_events = []
+        self.max_buffered_participant_events = 256
 
     def set_participants(self, participants):
         """Replace the SSRC ownership map from a fresh participant snapshot.
@@ -62,12 +65,26 @@ class ObserverFrameMonitor:
         self._user_to_ssrc.clear()
         for participant in participants or []:
             self.update_participant(participant, joined=True)
+        # Participant callbacks may arrive while get_participants() is
+        # awaiting its network response. Replay those newer events after the
+        # snapshot so the response cannot overwrite a join/leave/source change.
+        for user_id, source, joined in self._participant_events:
+            self.update_participant(
+                type("Participant", (), {"user_id": user_id, "source": source})(),
+                joined=joined,
+            )
+        self._participant_events.clear()
+        self._participant_snapshot_loaded = True
 
     def update_participant(self, participant, joined=True):
         """Update the public participant.source (audio SSRC) ownership map."""
         user_id = getattr(participant, "user_id", None)
         source = getattr(participant, "source", None)
-        if not isinstance(user_id, int) or isinstance(user_id, bool):
+        if (
+            not isinstance(user_id, int)
+            or isinstance(user_id, bool)
+            or user_id <= 0
+        ):
             return False
 
         old_source = self._user_to_ssrc.pop(user_id, None)
@@ -102,6 +119,18 @@ class ObserverFrameMonitor:
             )
         except (ImportError, AttributeError, TypeError):
             removed = False
+        user_id = getattr(participant, "user_id", None)
+        source = getattr(participant, "source", None)
+        if not self._participant_snapshot_loaded:
+            if (
+                isinstance(user_id, int)
+                and not isinstance(user_id, bool)
+                and user_id > 0
+            ):
+                self._participant_events.append((user_id, source, not removed))
+                if len(self._participant_events) > self.max_buffered_participant_events:
+                    self._participant_events.pop(0)
+            return True
         return self.update_participant(participant, joined=not removed)
 
     def handle_update(self, _engine, update):
