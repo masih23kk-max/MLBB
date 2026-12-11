@@ -161,15 +161,38 @@ def get_normalized_command(message):
 def _truncate_utf16_text(value, max_units):
     """Normalize untrusted text and truncate it within Telegram UTF-16 units."""
     normalized = " ".join(str(value or "").split())
+    total_units = sum(2 if ord(character) > 0xFFFF else 1 for character in normalized)
+    if total_units <= max_units:
+        return normalized
+
     units = 0
     kept = []
     for character in normalized:
         character_units = 2 if ord(character) > 0xFFFF else 1
         if units + character_units > max_units - 1:
-            return "".join(kept) + "…"
+            break
         kept.append(character)
         units += character_units
-    return normalized
+    return "".join(kept) + "…"
+
+
+def format_blocked_words(words, max_utf16_units=3500):
+    """Format the group's blocked-word list within Telegram's message limit."""
+    header = "کلمات ممنوعه:"
+    lines = [header]
+    used_units = len(header.encode("utf-16-le")) // 2
+    for word in words:
+        value = _truncate_utf16_text(word, 60)
+        line_units = len(value.encode("utf-16-le")) // 2
+        if used_units + 1 + line_units > max_utf16_units:
+            notice = "… ادامه فهرست در این پیام نمایش داده نشد."
+            notice_units = len(notice.encode("utf-16-le")) // 2
+            if used_units + 1 + notice_units <= max_utf16_units:
+                lines.append(notice)
+            break
+        lines.append(value)
+        used_units += 1 + line_units
+    return "\n".join(lines)
 
 
 def format_moderation_log(entries, max_utf16_units=3500):
@@ -1176,7 +1199,7 @@ def build_dispatcher(bot):
             if not words:
                 await message.reply("فهرست کلمات ممنوعه این گروه خالی است.")
             else:
-                await message.reply("کلمات ممنوعه:\n" + "\n".join(words))
+                await message.reply(format_blocked_words(words))
             return
         word = (message.get_args() or "").strip()
         if not word or len(word) > 60:
