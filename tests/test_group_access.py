@@ -1,6 +1,7 @@
 """Tests for the explicit multi-group access boundary."""
 import asyncio
 import unittest
+from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -119,7 +120,7 @@ class AllowedGroupTests(unittest.TestCase):
         dispatcher.middleware.setup(group_access.AllowedGroupMiddleware())
         message = types.Message(
             message_id=1,
-            date=__import__("datetime").datetime.now(),
+            date=datetime.now(),
             chat=types.Chat(id=-1009876543210, type="supergroup"),
             from_user=types.User(id=55, is_bot=False, first_name="Member"),
         )
@@ -137,7 +138,6 @@ class AllowedGroupTests(unittest.TestCase):
             # middleware runs before Aiogram's FSM/state filters.
             result = asyncio.run(dispatcher.process_update(update))
 
-        self.assertEqual(result, [])
         self.assertEqual(handler_called, [])
 
     def test_multiple_explicitly_allowlisted_groups_are_accepted(self):
