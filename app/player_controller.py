@@ -28,6 +28,9 @@ class PlayerController:
         self._retry_after = {}
         self._volume_retry_attempts = {}
         self._volume_retry_after = {}
+        self._advance_retry_attempts = {}
+        self._advance_retry_after = {}
+        self._pending_advances = {}
         self.retry_base_delay = 1.0
         self.retry_max_delay = 30.0
         self.stream_transition_guard = 1.5
@@ -80,6 +83,23 @@ class PlayerController:
             )
             return True
 
+    def _schedule_advance_retry(self, chat_id, item_id):
+        attempts = self._advance_retry_attempts.get(chat_id, 0) + 1
+        self._advance_retry_attempts[chat_id] = attempts
+        delay = min(self.retry_base_delay * (2 ** (attempts - 1)), self.retry_max_delay)
+        self._advance_retry_after[chat_id] = time.monotonic() + delay
+        self._pending_advances[chat_id] = item_id
+        logger.warning(
+            "PLAYER will retry queue advancement for chat %s in %.1f seconds "
+            "(attempt %s, item %s)",
+            chat_id, delay, attempts, item_id,
+        )
+
+    def _clear_advance_retry(self, chat_id):
+        self._advance_retry_attempts.pop(chat_id, None)
+        self._advance_retry_after.pop(chat_id, None)
+        self._pending_advances.pop(chat_id, None)
+
     async def reconcile_once(self):
         """Apply the latest saved state for every group to the call engine."""
         async with self._operation_lock:
@@ -87,6 +107,31 @@ class PlayerController:
 
     async def _reconcile_once(self):
         """Run reconciliation while the operation lock is already held."""
+        # A stream-end callback may have reached us while SQLite was
+        # temporarily unavailable. Retry the compare-and-advance operation
+        # independently of engine playback retries.
+        for chat_id, item_id in list(self._pending_advances.items()):
+            if not is_allowed_group(chat_id):
+                self._clear_advance_retry(chat_id)
+                continue
+            retry_after = self._advance_retry_after.get(chat_id)
+            if retry_after is not None and time.monotonic() < retry_after:
+                continue
+            try:
+                result = self.advance_func(chat_id, item_id)
+            except Exception:
+                logger.exception(
+                    "Could not retry ended-item queue advancement for chat %s",
+                    chat_id,
+                )
+                self._schedule_advance_retry(chat_id, item_id)
+                continue
+            self._clear_advance_retry(chat_id)
+            if result is False:
+                logger.info(
+                    "Discarded stale pending queue advancement for chat %s",
+                    chat_id,
+                )
         states = self.state_loader()
         current_chat_ids = set()
         for state in states:
@@ -221,7 +266,9 @@ class PlayerController:
                 result = self.advance_func(chat_id, previous[1])
             except Exception:
                 logger.exception("Could not advance ended stream for chat %s", chat_id)
+                self._schedule_advance_retry(chat_id, previous[1])
                 return False
+            self._clear_advance_retry(chat_id)
             await self._reconcile_once()
             return result
 
@@ -259,6 +306,9 @@ class PlayerController:
             self._retry_after.clear()
             self._volume_retry_attempts.clear()
             self._volume_retry_after.clear()
+            self._advance_retry_attempts.clear()
+            self._advance_retry_after.clear()
+            self._pending_advances.clear()
 
     async def run(self):
         """Continuously synchronize the database state with Telegram calls."""
