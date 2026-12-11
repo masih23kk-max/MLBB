@@ -36,5 +36,26 @@ class GuardOutputFormattingTests(unittest.TestCase):
         self.assertNotIn("ادامه گزارش", result)
 
 
+    def test_blocked_word_list_is_bounded_and_normalized(self):
+        from app.guard_bot import format_blocked_words
+
+        words = [("🎵" * 30) + "\\nforged line" for _ in range(200)]
+        result = format_blocked_words(words)
+
+        self.assertLessEqual(len(result.encode("utf-16-le")) // 2, 3500)
+        self.assertIn("… ادامه فهرست", result)
+        self.assertNotIn("forged line", result)
+
+    def test_utf16_truncation_preserves_exact_boundary_without_ellipsis(self):
+        from app.guard_bot import _truncate_utf16_text
+
+        exact = _truncate_utf16_text("🎵" * 4, 8)
+        shortened = _truncate_utf16_text("🎵" * 5, 8)
+
+        self.assertEqual(exact, "🎵" * 4)
+        self.assertEqual(shortened, ("🎵" * 3) + "…")
+        self.assertLessEqual(len(shortened.encode("utf-16-le")) // 2, 8)
+
+
 if __name__ == "__main__":
     unittest.main()
