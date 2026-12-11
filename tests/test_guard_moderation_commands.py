@@ -848,6 +848,43 @@ class GuardModerationCommandTests(unittest.TestCase):
         message.bot.restrict_chat_member.assert_not_awaited()
         self.assertIn("محدودیت سکوت ندارد", message.reply.await_args.args[0])
 
+    def test_setting_change_discloses_audit_log_failure(self):
+        message = self.make_message("guard_on", None)
+
+        async def run():
+            with mock.patch.object(
+                guard_bot, "require_admin", new=mock.AsyncMock(return_value=True)
+            ), mock.patch.object(
+                guard_bot, "ensure_group"
+            ), mock.patch.object(
+                guard_bot, "set_setting"
+            ), mock.patch.object(
+                guard_bot, "safe_log_action", return_value=False
+            ):
+                await self.handlers["toggle_settings"](message)
+
+        asyncio.run(run())
+        self.assertIn("روشن شد", message.reply.await_args.args[0])
+        self.assertIn("ثبت گزارش مدیریتی", message.reply.await_args.args[0])
+
+    def test_clear_warnings_discloses_audit_log_failure(self):
+        target = SimpleNamespace(id=77, is_bot=False, full_name="Member")
+        message = self.make_message("clearwarns", target)
+
+        async def run():
+            with mock.patch.object(
+                guard_bot, "require_admin", new=mock.AsyncMock(return_value=True)
+            ), mock.patch.object(
+                guard_bot, "clear_warnings", return_value=2
+            ), mock.patch.object(
+                guard_bot, "safe_log_action", return_value=False
+            ):
+                await self.handlers["warning_management"](message)
+
+        asyncio.run(run())
+        self.assertIn("۲", message.reply.await_args.args[0])
+        self.assertIn("ثبت گزارش مدیریتی", message.reply.await_args.args[0])
+
 
 if __name__ == "__main__":
     unittest.main()
