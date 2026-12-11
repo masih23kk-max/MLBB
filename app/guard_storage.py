@@ -1,5 +1,6 @@
 """Persistence helpers for MLBB GUARD group settings and moderation."""
 import hashlib
+import json
 import time
 
 from app.database import get_connection
@@ -227,3 +228,45 @@ def get_group_stats(chat_id):
             (chat_id,),
         ).fetchone()["total"]
     return {"warnings": warnings, "actions": actions, "blocked_words": blocked}
+
+
+
+def save_mute_permissions(chat_id, user_id, permissions):
+    """Persist the exact pre-mute permission snapshot for one group member."""
+    if not isinstance(permissions, dict) or not permissions:
+        raise ValueError("permissions snapshot must be a non-empty dictionary")
+    payload = json.dumps(permissions, sort_keys=True, separators=(",", ":"))
+    with get_connection() as connection:
+        connection.execute(
+            "INSERT INTO user_mute_permissions (chat_id, user_id, permissions_json) "
+            "VALUES (?, ?, ?) ON CONFLICT(chat_id, user_id) DO UPDATE SET "
+            "permissions_json = excluded.permissions_json, created_at = CURRENT_TIMESTAMP",
+            (chat_id, user_id, payload),
+        )
+
+
+def get_mute_permissions(chat_id, user_id):
+    """Return a saved pre-mute permission snapshot, or None when unavailable."""
+    with get_connection() as connection:
+        row = connection.execute(
+            "SELECT permissions_json FROM user_mute_permissions "
+            "WHERE chat_id = ? AND user_id = ?",
+            (chat_id, user_id),
+        ).fetchone()
+    if row is None:
+        return None
+    try:
+        value = json.loads(row["permissions_json"])
+    except (TypeError, ValueError):
+        return None
+    return value if isinstance(value, dict) and value else None
+
+
+def delete_mute_permissions(chat_id, user_id):
+    """Remove a saved snapshot only after the mute is safely rolled back/restored."""
+    with get_connection() as connection:
+        cursor = connection.execute(
+            "DELETE FROM user_mute_permissions WHERE chat_id = ? AND user_id = ?",
+            (chat_id, user_id),
+        )
+        return cursor.rowcount
