@@ -251,6 +251,54 @@ class ObserverFrameMonitorTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     ObserverFrameMonitor(-1001, player_user_id=user_id)
 
+    def test_participant_event_buffer_overflow_invalidates_ssrc_mapping(self):
+        monitor = ObserverFrameMonitor(-1001, player_user_id=9001)
+        types = SimpleNamespace(GroupCallParticipant=FakeGroupCallParticipant)
+        with patch.dict("sys.modules", {"pytgcalls.types": types}):
+            for index in range(monitor.max_buffered_participant_events + 1):
+                monitor.handle_participant_update(None, SimpleNamespace(
+                    chat_id=-1001,
+                    action=FakeParticipantAction.JOINED,
+                    participant=SimpleNamespace(
+                        user_id=9001, source=1000 + index
+                    ),
+                ))
+
+        # Even a plausible but stale snapshot must not restore trust.
+        monitor.set_participants([
+            SimpleNamespace(user_id=9001, source=101)
+        ])
+        snapshot = monitor.snapshot()
+        self.assertFalse(snapshot["participant_mapping_valid"])
+        self.assertIsNone(snapshot["player_ssrc"])
+        self.assertFalse(monitor.handle_update(None, SimpleNamespace(
+            chat_id=-1001,
+            frames=[SimpleNamespace(ssrc=101, frame=b"untrusted")],
+        )))
+        self.assertFalse(monitor.snapshot()["player_receiving"])
+        self.assertEqual(snapshot["unmatched_frame_count"], 0)
+        self.assertEqual(monitor.snapshot()["unmatched_frame_count"], 1)
+
+    def test_fresh_snapshot_can_recover_invalidated_participant_mapping(self):
+        monitor = ObserverFrameMonitor(-1001, player_user_id=9001)
+        monitor._participant_events_overflowed = True
+        monitor.set_participants([
+            SimpleNamespace(user_id=9001, source=101)
+        ])
+        self.assertFalse(monitor.participant_mapping_valid)
+
+        monitor.begin_participant_snapshot()
+        monitor.set_participants([
+            SimpleNamespace(user_id=9001, source=202)
+        ])
+
+        self.assertTrue(monitor.participant_mapping_valid)
+        self.assertEqual(monitor.snapshot()["player_ssrc"], 202)
+        self.assertTrue(monitor.handle_update(None, SimpleNamespace(
+            chat_id=-1001,
+            frames=[SimpleNamespace(ssrc=202, frame=b"fresh")],
+        )))
+
 
 class StartAudioObservationTests(unittest.IsolatedAsyncioTestCase):
     async def test_registers_handlers_and_seeds_participant_ssrcs(self):
