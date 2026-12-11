@@ -163,27 +163,6 @@ def _is_protected_moderation_target(target, actor_id=None, member=None):
     )
 
 
-async def _verify_unmute_state(bot, chat_id, user_id, expected_permissions):
-    """Verify the authoritative Telegram state after an ambiguous unmute."""
-    try:
-        member = await bot.get_chat_member(chat_id, user_id)
-    except TelegramAPIError as exc:
-        logger.warning(
-            "Could not verify unmute state in chat %s for user %s: %s",
-            chat_id, user_id, exc,
-        )
-        return None
-    status = getattr(member, "status", None)
-    if status == "member":
-        return True
-    if status != "restricted" or not bool(getattr(member, "is_member", False)):
-        return False
-    actual = {key: getattr(member, key, None) for key in expected_permissions}
-    if any(type(value) is not bool for value in actual.values()):
-        return None
-    return actual == expected_permissions
-
-
 def _reply_target(message, instruction=None):
     reply = getattr(message, "reply_to_message", None)
     if (
