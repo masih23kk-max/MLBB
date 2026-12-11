@@ -95,7 +95,7 @@ class AdminVerificationTests(unittest.TestCase):
             )
             with mock.patch.object(guard_bot, "TelegramAPIError", TelegramUnavailable):
                 with self.assertLogs("app.guard_bot", level="WARNING"):
-                    self.assertTrue(await guard_bot.is_sender_admin(message))
+                    self.assertIsNone(await guard_bot.is_sender_admin(message))
 
         asyncio.run(run())
 
