@@ -78,7 +78,7 @@ live under `/var/lib/mlbb`, a systemd-managed state directory with mode 0700.
 
 ## Important deployment caveats
 
--   The deployment units now launch the isolated aiogram 3 entry points:
+- The deployment units now launch the isolated aiogram 3 entry points:
   `app.guard_bot_v3` and `app.player_bot_v3`. Install `requirements-aiogram3.txt`
   (not the legacy `requirements.txt`) in the production virtual environment.
   aiogram 3.34.0 requires Python >=3.11. The legacy `requirements.txt` remains
