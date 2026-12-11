@@ -1,3 +1,4 @@
+import argparse
 import unittest
 
 from scripts.player_observer import parse_args, positive_float, positive_int
@@ -24,10 +25,18 @@ class PlayerObserverCliTests(unittest.TestCase):
         self.assertEqual(args.interval, 1.5)
         self.assertEqual(args.stale_after, 4.0)
 
+    def test_rejects_positive_chat_id_and_non_finite_intervals(self):
+        with self.assertRaises(SystemExit):
+            parse_args(["--chat-id", "100", "--player-user-id", "456"])
+        for value in ("nan", "inf", "-inf"):
+            with self.subTest(value=value):
+                with self.assertRaises(argparse.ArgumentTypeError):
+                    positive_float(value)
+
     def test_rejects_non_positive_values(self):
         for value in ("0", "-1", "nope"):
             with self.subTest(value=value):
-                with self.assertRaises(Exception):
+                with self.assertRaises(argparse.ArgumentTypeError):
                     positive_int(value)
                 with self.assertRaises(Exception):
                     positive_float(value)
