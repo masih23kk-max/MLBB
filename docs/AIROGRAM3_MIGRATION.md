@@ -88,10 +88,10 @@ MTProto/WebRTC engine remains a separate process in app/player_service.py.
 
 ## Latest CI validation
 
-Latest successful push run: **#1107**, head
-`2eb512fe98e6b82984b36281733fc9db4e712357`.
+Latest successful push run: **#1115**, head
+`2b21244ee7acab49926ec08a14838511d0583a9f`.
 
-- Legacy regression suite: **536 tests passed, 126 version-gated skips** on
+- Legacy regression suite: **541 tests passed, 126 version-gated skips** on
   both Python 3.8 and Python 3.11. This includes six deployment-template
   regression tests and three automated command-parity/route-presence tests.
 - Isolated aiogram 3.34.0 / Python 3.11:
@@ -101,7 +101,7 @@ Latest successful push run: **#1107**, head
   - **25** PLAYER Router tests
   - **7** PLAYER polling-lifecycle tests
 
-All four CI jobs in run #1107 completed successfully, including the production dependency audit (no known vulnerabilities). The shared database suite now also tests four concurrent schema initializers, modeling simultaneous startup of the three systemd services. The GUARD v3 role-lookup checks now fail closed for unexpected exceptions as well as normal Telegram API exceptions; target-role verification follows the same fail-closed rule. The AST parity tests
+All four CI jobs in run #1115 completed successfully, including the production dependency audit (no known vulnerabilities). The shared database suite tests four concurrent schema initializers, and the new online-backup suite verifies committed WAL data, excludes uncommitted transactions, checks integrity/foreign keys, enforces private permissions, and refuses symlink destinations. Both Python regression suites passed. The GUARD v3 role-lookup checks now fail closed for unexpected exceptions as well as normal Telegram API exceptions; target-role verification follows the same fail-closed rule. The AST parity tests
 compare the full command inventories from the legacy GUARD/PLAYER modules
 with the isolated v3 Routers; the deployment tests verify the systemd entry
 points, process separation, sandboxing, and explicit VPS/network/backup gates.
