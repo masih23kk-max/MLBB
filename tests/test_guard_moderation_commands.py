@@ -490,6 +490,24 @@ class GuardModerationCommandTests(unittest.TestCase):
         message.reply.assert_awaited_once()
         self.assertIn("خواندن فهرست", message.reply.await_args.args[0])
 
+    def test_words_reads_full_supported_list_and_discloses_truncation(self):
+        message = self.make_command_message("words")
+        many_words = ["blocked-word-{}-{}".format(index, "x" * 55) for index in range(100)]
+
+        async def run():
+            with mock.patch.object(
+                guard_bot, "require_admin", new=mock.AsyncMock(return_value=True)
+            ), mock.patch.object(guard_bot, "ensure_group"), mock.patch.object(
+                guard_bot, "list_blocked_words", return_value=many_words
+            ) as list_words:
+                await self.handlers["manage_blocked_words"](message)
+                list_words.assert_called_once_with(message.chat.id, limit=1000)
+
+        asyncio.run(run())
+        response = message.reply.await_args.args[0]
+        self.assertIn("ادامه فهرست", response)
+        self.assertLessEqual(len(response.encode("utf-16-le")) // 2, 3500)
+
     def test_addword_reports_database_write_failure_without_success_claim(self):
         message = self.make_command_message("addword", "blocked phrase")
         async def run():
