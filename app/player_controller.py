@@ -128,6 +128,28 @@ class PlayerController:
             if retry_after is not None and time.monotonic() < retry_after:
                 continue
             try:
+                capture_statuses = await asyncio.wait_for(
+                    get_engine_capture_statuses(self.calls),
+                    timeout=self._engine_probe_timeout,
+                )
+            except Exception:
+                logger.exception(
+                    "Could not verify outgoing capture before retrying stream-end "
+                    "for chat %s",
+                    chat_id,
+                )
+                self._schedule_advance_retry(chat_id, item_id)
+                continue
+            if (capture_statuses is not None
+                    and capture_statuses.get(chat_id) in ("ACTIVE", "PAUSED")):
+                logger.info(
+                    "Discarding pending stale stream-end for chat %s; "
+                    "outgoing capture is %s",
+                    chat_id, capture_statuses[chat_id],
+                )
+                self._clear_advance_retry(chat_id)
+                continue
+            try:
                 result = self.advance_func(chat_id, item_id)
             except Exception:
                 logger.exception(
@@ -343,9 +365,10 @@ class PlayerController:
             except Exception:
                 logger.exception(
                     "Could not verify outgoing capture before stream-end for chat %s; "
-                    "ignoring event to avoid skipping the current item",
+                    "deferring the decision to reconciliation",
                     chat_id,
                 )
+                self._schedule_advance_retry(chat_id, previous[1])
                 return False
             if (capture_statuses is not None
                     and capture_statuses.get(chat_id) in ("ACTIVE", "PAUSED")):
