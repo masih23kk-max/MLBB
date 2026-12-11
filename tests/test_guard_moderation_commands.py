@@ -540,7 +540,7 @@ class GuardModerationCommandTests(unittest.TestCase):
         ), mock.patch.object(guard_bot, "safe_log_action"):
             asyncio.run(run())
         message.reply.assert_awaited_once()
-        self.assertIn("پاسخ تلگرام قطعی نبود", message.reply.await_args.args[0])
+        self.assertIn("پاسخ درخواست سکوت قطعی نبود", message.reply.await_args.args[0])
 
     def test_mute_keeps_snapshot_when_confirmation_reply_fails_after_success(self):
         class TelegramUnavailable(Exception):
