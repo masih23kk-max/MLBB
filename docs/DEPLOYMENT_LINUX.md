@@ -119,6 +119,13 @@ live under `/var/lib/mlbb`, a systemd-managed state directory with mode 0700.
 - The units use restrictive systemd sandboxing and allow writes only to
   `/var/lib/mlbb`. Validate the exact PyTgCalls native runtime on the chosen
   Linux distribution before enabling automatic restart in production.
+- GitHub Actions audits the production dependency sets in
+  `requirements-aiogram3.txt` and `requirements-player.txt` with `pip-audit`
+  on pushes, pull requests, manual runs, and a weekly schedule. The legacy
+  `requirements.txt` (aiogram 2) is retained for compatibility tests only and
+  is not part of the production installation. Dependency auditing reports
+  known package advisories; it does not replace OS/native-library patching or
+  a review of the resolved dependency versions.
 - All three processes must use exactly the same absolute `DATABASE_PATH`.
   The live-call service and queue bot must run the same code revision.
 - Run only one instance of each bot token and only one PLAYER live-call
