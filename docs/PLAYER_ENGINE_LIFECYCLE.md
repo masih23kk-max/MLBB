@@ -100,7 +100,11 @@ python scripts/player_observer.py --chat-id -1001234567890 --player-user-id 1234
 
 Optional `--interval` (default 2 seconds) controls status output frequency;
 `--stale-after` (default 5 seconds) controls how old the latest correlated
-PLAYER frame may be before `player_receiving` becomes false. The script prints
+PLAYER frame may be before `player_receiving` becomes false. Participant-to-SSRC
+correlation uses a bounded 256-event startup buffer. If that buffer overflows,
+the monitor invalidates the mapping and refuses to report PLAYER receive health
+until a fresh participant snapshot is loaded; it never silently drops old
+events and trusts a potentially stale snapshot. The script prints
 JSON metadata only and exits on Ctrl+C or setup failure, attempting to leave
 the observer call before disconnecting. It does not restart PLAYER or alter its session. Run
 PLAYER first, start a test stream, then start the observer. Use a dedicated
