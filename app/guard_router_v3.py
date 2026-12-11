@@ -3,6 +3,8 @@
 This router remains separate from the production aiogram 2 entry point until
 both bots and their lifecycle have completed migration.
 """
+import asyncio
+import functools
 import logging
 import sqlite3
 import asyncio
@@ -169,6 +171,45 @@ def _reply_target(message, instruction):
         return None
     return reply.from_user
 
+
+
+
+def _safe_log_action(chat_id, actor_id, target_id, action, details):
+    try:
+        log_action(chat_id, actor_id, target_id, action, details)
+        return True
+    except sqlite3.Error:
+        logger.exception(
+            "GUARD action %s completed in chat %s but audit logging failed",
+            action, chat_id,
+        )
+        return False
+
+
+async def _verify_ban_state(bot, chat_id, user_id, expected_banned):
+    """Return True/False for confirmed ban state, or None if unverifiable."""
+    try:
+        member = await bot.get_chat_member(chat_id, user_id)
+    except TelegramAPIError:
+        logger.exception(
+            "Could not verify ban state in chat %s for user %s",
+            chat_id, user_id,
+        )
+        return None
+    is_banned = getattr(member, "status", None) == "kicked"
+    return is_banned is expected_banned
+
+
+def serialize_target_moderation(handler):
+    """Serialize state-changing moderation for the same group/user pair."""
+    @functools.wraps(handler)
+    async def wrapped(message):
+        target = _reply_target(message)
+        if target is None:
+            return await handler(message)
+        async with _get_moderation_lock(message.chat.id, target.id):
+            return await handler(message)
+    return wrapped
 
 
 def format_moderation_log(entries, max_utf16_units=3500):
@@ -950,6 +991,173 @@ def create_guard_router():
                     "پاسخ درخواست سکوت قطعی نبود؛ سابقه دسترسی قبلی حفظ شده است. "
                     "وضعیت عضو را بررسی کن و فقط اگر سکوت اعمال شده بود، "
                     "/unmute را اجرا کن."
+                )
+
+
+    @router.message(Command("ban"))
+    @serialize_target_moderation
+    async def ban_user(message: Message):
+        if not await require_admin(message):
+            return
+        target = _reply_target(message)
+        if target is None:
+            await message.answer("برای مسدودسازی، روی پیام عضو ریپلای کن و /ban بفرست.")
+            return
+        actor_id = _moderation_actor_id(message)
+        if _is_protected_moderation_target(target, actor_id):
+            await message.answer("نمی‌توان این کاربر را مسدود کرد.")
+            return
+
+        ban_request_attempted = False
+        ban_applied = False
+        try:
+            target_member = await message.bot.get_chat_member(
+                message.chat.id, target.id
+            )
+            if _is_protected_moderation_target(target, actor_id, target_member):
+                await message.answer("امکان مسدودسازی مدیران گروه وجود ندارد.")
+                return
+            if getattr(target_member, "status", None) == "kicked":
+                await message.answer("این کاربر از قبل مسدود است.")
+                return
+            if not _is_active_group_member(target_member):
+                await message.answer(
+                    "این کاربر در حال حاضر عضو فعال گروه نیست؛ مسدودسازی انجام نشد."
+                )
+                return
+
+            ban_request_attempted = True
+            await message.bot.ban_chat_member(
+                message.chat.id, target.id, revoke_messages=False
+            )
+            ban_applied = True
+            audit_saved = _safe_log_action(
+                message.chat.id, actor_id, target.id, "ban", "permanent"
+            )
+            await reply_moderation_completion(
+                message, "{} از گروه مسدود شد.".format(target.full_name),
+                audit_saved,
+            )
+        except TelegramAPIError as exc:
+            if ban_applied:
+                logger.warning(
+                    "Ban succeeded in chat %s for user %s but follow-up failed: %s",
+                    message.chat.id, target.id, exc,
+                )
+                return
+            if not ban_request_attempted:
+                logger.warning(
+                    "Could not verify ban preconditions in chat %s for user %s: %s",
+                    message.chat.id, target.id, exc,
+                )
+                await message.answer(
+                    "بررسی اولیه وضعیت کاربر ناموفق بود؛ هیچ درخواست مسدودسازی ارسال نشد."
+                )
+                return
+
+            confirmed = await _verify_ban_state(
+                message.bot, message.chat.id, target.id, expected_banned=True
+            )
+            if confirmed is True:
+                audit_saved = _safe_log_action(
+                    message.chat.id, actor_id, target.id, "ban",
+                    "permanent; confirmed_after_ambiguous_response",
+                )
+                await reply_moderation_completion(
+                    message,
+                    "پاسخ اولیه تلگرام قطعی نبود، اما مسدود بودن کاربر با بررسی مجدد تأیید شد.",
+                    audit_saved,
+                )
+            elif confirmed is False:
+                await message.answer(
+                    "بررسی مجدد نشان داد کاربر مسدود نشده است؛ عملیات کامل نشد."
+                )
+            else:
+                await message.answer(
+                    "نتیجه مسدودسازی نامشخص است؛ وضعیت کاربر را در تلگرام دستی بررسی کن و فعلاً دستور را تکرار نکن."
+                )
+
+    @router.message(Command("unban"))
+    @serialize_target_moderation
+    async def unban_user(message: Message):
+        if not await require_admin(message):
+            return
+        target = _reply_target(message)
+        if target is None:
+            await message.answer("برای رفع مسدودی، روی پیام قبلی کاربر ریپلای کن و /unban بفرست.")
+            return
+        actor_id = _moderation_actor_id(message)
+        if _is_protected_moderation_target(target, actor_id):
+            await message.answer("برای این کاربر نمی‌توان رفع مسدودی انجام داد.")
+            return
+
+        unban_request_attempted = False
+        unban_applied = False
+        try:
+            target_member = await message.bot.get_chat_member(
+                message.chat.id, target.id
+            )
+            if _is_protected_moderation_target(target, actor_id, target_member):
+                await message.answer("این کاربر مدیر گروه است و مسدود نیست.")
+                return
+            if getattr(target_member, "status", None) != "kicked":
+                await message.answer(
+                    "این کاربر در حال حاضر مسدود نیست؛ عملیات رفع مسدودی انجام نشد."
+                )
+                return
+
+            unban_request_attempted = True
+            await message.bot.unban_chat_member(
+                message.chat.id, target.id, only_if_banned=True
+            )
+            unban_applied = True
+            audit_saved = _safe_log_action(
+                message.chat.id, actor_id, target.id, "unban", "only_if_banned"
+            )
+            await reply_moderation_completion(
+                message,
+                "مسدودی {} برداشته شد؛ کاربر می‌تواند دوباره با لینک دعوت وارد شود.".format(
+                    target.full_name
+                ),
+                audit_saved,
+            )
+        except TelegramAPIError as exc:
+            if unban_applied:
+                logger.warning(
+                    "Unban succeeded in chat %s for user %s but follow-up failed: %s",
+                    message.chat.id, target.id, exc,
+                )
+                return
+            if not unban_request_attempted:
+                logger.warning(
+                    "Could not verify unban preconditions in chat %s for user %s: %s",
+                    message.chat.id, target.id, exc,
+                )
+                await message.answer(
+                    "بررسی اولیه وضعیت کاربر ناموفق بود؛ هیچ درخواست رفع مسدودی ارسال نشد."
+                )
+                return
+
+            confirmed = await _verify_ban_state(
+                message.bot, message.chat.id, target.id, expected_banned=False
+            )
+            if confirmed is True:
+                audit_saved = _safe_log_action(
+                    message.chat.id, actor_id, target.id, "unban",
+                    "only_if_banned; confirmed_after_ambiguous_response",
+                )
+                await reply_moderation_completion(
+                    message,
+                    "پاسخ اولیه تلگرام قطعی نبود، اما رفع مسدودی با بررسی مجدد تأیید شد.",
+                    audit_saved,
+                )
+            elif confirmed is False:
+                await message.answer(
+                    "بررسی مجدد نشان می‌دهد کاربر هنوز مسدود است؛ رفع مسدودی کامل نشده است."
+                )
+            else:
+                await message.answer(
+                    "نتیجه رفع مسدودی نامشخص است؛ وضعیت کاربر را در تلگرام دستی بررسی کن و فعلاً دستور را تکرار نکن."
                 )
 
     return router
