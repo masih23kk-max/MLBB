@@ -116,5 +116,43 @@ class GroupAdminIdentityTests(unittest.TestCase):
         asyncio.run(run())
 
 
+    def test_telegram_lookup_failure_does_not_grant_group_admin_access(self):
+        message = self.make_message(from_user=SimpleNamespace(id=55))
+        message.bot.get_chat_member.side_effect = guard_bot.TelegramAPIError(
+            "lookup failed"
+        )
+
+        async def run():
+            with mock.patch.object(guard_bot, "is_allowed_group", return_value=True):
+                result = await guard_bot.is_group_admin(message)
+            self.assertFalse(result)
+            message.bot.get_chat_member.assert_awaited_once_with(-100123, 55)
+
+        asyncio.run(run())
+
+    def test_private_chat_is_not_a_group_admin_context(self):
+        message = self.make_message(from_user=SimpleNamespace(id=55))
+        message.chat.type = "private"
+
+        async def run():
+            with mock.patch.object(guard_bot, "is_allowed_group", return_value=True):
+                result = await guard_bot.is_group_admin(message)
+            self.assertFalse(result)
+            message.bot.get_chat_member.assert_not_awaited()
+
+        asyncio.run(run())
+
+    def test_non_allowlisted_group_is_not_an_admin_context(self):
+        message = self.make_message(from_user=SimpleNamespace(id=55))
+
+        async def run():
+            with mock.patch.object(guard_bot, "is_allowed_group", return_value=False):
+                result = await guard_bot.is_group_admin(message)
+            self.assertFalse(result)
+            message.bot.get_chat_member.assert_not_awaited()
+
+        asyncio.run(run())
+
+
 if __name__ == "__main__":
     unittest.main()
