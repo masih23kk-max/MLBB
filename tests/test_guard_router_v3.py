@@ -454,7 +454,10 @@ class GuardRouterV3Tests(unittest.TestCase):
         message = self.make_message()
         message.text = "/warn reason"
         self.add_target_reply(message)
-        message.bot.get_chat_member.side_effect = TelegramUnavailable("offline")
+        message.bot.get_chat_member.side_effect = [
+            SimpleNamespace(status="administrator"),
+            TelegramUnavailable("offline"),
+        ]
         with patch.object(self.module, "TelegramAPIError", TelegramUnavailable), patch.object(
             self.module, "add_warning"
         ) as add:
