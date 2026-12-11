@@ -86,6 +86,12 @@ live under `/var/lib/mlbb`, a systemd-managed state directory with mode 0700.
 - Run only one instance of each bot token and only one PLAYER live-call
   controller for a given deployment. Multiple active pollers for the same bot
   token can conflict.
+- GUARD's per-member moderation locks are process-local. Run exactly one
+  GUARD process against a given bot token and shared database; two GUARD
+  replicas would not share these locks and could interleave mute/unmute/ban
+  operations. Persistent mute permission snapshots survive restarts, but the
+  in-memory serialization does not. If horizontal GUARD scaling is introduced
+  later, add a database-backed or distributed per-target lock first.
 - Keep `/var/lib/mlbb` backed up with the services stopped or with a
   SQLite-consistent backup method. Test restoration before relying on it.
   Database backups and Telethon session files are sensitive.
