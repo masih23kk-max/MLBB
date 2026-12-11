@@ -54,8 +54,8 @@ the source revision used for the pinned 3.0.1 release.
   `Frame.ssrc` is the frame source identifier. JOINED/UPDATED/LEFT/KICKED
   events keep this mapping current; frame counts are attributed to PLAYER only
   when the incoming SSRC maps to the configured Telegram user ID. The monitor
-  retains only counters, monotonic timestamps, and SSRC identifiers; it never
-  retains or logs audio payloads. It ignores updates for other chats and
+  retains only counters, monotonic timestamps, and a bounded rolling window of
+  at most 64 SSRC identifiers; it never retains or logs audio payloads. It ignores updates for other chats and
   exposes metadata-only health snapshots with a configurable five-second default freshness window; old frames stop counting as healthy. This is an acceptance-test building
   block, not a production watchdog: missed participant updates can leave the
   cache stale, observer credentials/process lifecycle are not managed, and no
@@ -101,8 +101,8 @@ python scripts/player_observer.py --chat-id -1001234567890 --player-user-id 1234
 Optional `--interval` (default 2 seconds) controls status output frequency;
 `--stale-after` (default 5 seconds) controls how old the latest correlated
 PLAYER frame may be before `player_receiving` becomes false. The script prints
-JSON metadata only and exits on Ctrl+C, attempting to leave the observer call
-before disconnecting. It does not restart PLAYER or alter its session. Run
+JSON metadata only and exits on Ctrl+C or setup failure, attempting to leave
+the observer call before disconnecting. It does not restart PLAYER or alter its session. Run
 PLAYER first, start a test stream, then start the observer. Use a dedicated
 group with no other active speakers for the first acceptance test; after that,
 verify that other participants' frames are excluded from PLAYER's counter.
