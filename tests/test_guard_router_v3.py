@@ -947,7 +947,7 @@ class GuardRouterV3Tests(unittest.TestCase):
         with patch.object(self.module, "ensure_group") as ensure, patch.object(
             self.module, "get_setting", return_value="1"
         ):
-            asyncio.run(self.handler("new_members")(message))
+            asyncio.run(self.handler("welcome_new_members")(message))
         ensure.assert_called_once_with(-100123, "Test")
         message.answer.assert_awaited_once_with("خوش اومدی New Member! 🌱")
 
@@ -957,7 +957,7 @@ class GuardRouterV3Tests(unittest.TestCase):
         with patch.object(self.module, "ensure_group"), patch.object(
             self.module, "get_setting", return_value="0"
         ):
-            asyncio.run(self.handler("new_members")(message))
+            asyncio.run(self.handler("welcome_new_members")(message))
         message.answer.assert_not_awaited()
 
     def test_new_members_ignores_unlisted_group(self):
@@ -966,7 +966,7 @@ class GuardRouterV3Tests(unittest.TestCase):
         with patch.object(self.module, "is_allowed_group", return_value=False), patch.object(
             self.module, "ensure_group"
         ) as ensure:
-            asyncio.run(self.handler("new_members")(message))
+            asyncio.run(self.handler("welcome_new_members")(message))
         ensure.assert_not_called()
         message.answer.assert_not_awaited()
 
@@ -985,7 +985,7 @@ class GuardRouterV3Tests(unittest.TestCase):
             new_chat_member=SimpleNamespace(status="kicked"),
         )
         with patch.object(self.module, "ensure_group") as ensure:
-            asyncio.run(self.handler("bot_membership_changed")(update))
+            asyncio.run(self.observer_handler("my_chat_member", "bot_membership_changed")(update))
         ensure.assert_not_called()
 
     def test_bot_membership_event_ignores_private_and_unlisted_chats(self):
@@ -1000,7 +1000,7 @@ class GuardRouterV3Tests(unittest.TestCase):
             with patch.object(self.module, "is_allowed_group", return_value=False), patch.object(
                 self.module, "ensure_group"
             ) as ensure:
-                asyncio.run(self.handler("bot_membership_changed")(update))
+                asyncio.run(self.observer_handler("my_chat_member", "bot_membership_changed")(update))
             ensure.assert_not_called()
 
 
