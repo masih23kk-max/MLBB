@@ -36,6 +36,7 @@ GUARD currently registers:
 - settings toggles for guard, links, spam, media, words, ads, forwards and welcome messages
 - `/warn`, `/warnlimit`, `/warns`, `/clearwarns`
 - `/addword`, `/delword`, `/words`
+- `/mute`, `/unmute`, `/ban`, `/unban`
 - text and media moderation filters
 
 PLAYER currently registers:
@@ -68,7 +69,7 @@ PLAYER currently registers:
 1. Keep the production dependency pin unchanged while validating the migration in the isolated `requirements-aiogram3.txt` environment. The isolated CI job installs aiogram 3.34.0 on Python 3.11 and validates migration components independently.
 2. **Shared access adapter started:** `app/group_access_v3.py` implements the aiogram 3 update-middleware callable contract without importing the aiogram 2 adapter. `tests/test_group_access_v3.py` covers allowed/unlisted groups, private chats, channels, callbacks, inline callbacks, edited messages, membership updates, missing group context, and registration on a real aiogram 3 Dispatcher.
 3. **GUARD command migration started in isolation:** `app/guard_router_v3.py` provides an aiogram 3 Router for `/start`, `/help`, `/guard_status`, `/guard_permissions`, `/guard_stats`, `/modlog`, the settings on/off commands, and `/addword`, `/delword`, `/words`, `/warn`, `/warnlimit`, `/warns`, and `/clearwarns`. Its command-level admin check independently verifies the configured group allowlist and Telegram membership, accepts anonymous admin identity only when `sender_chat.id` matches the group, rejects channel-originated sender chats, and fails closed on Telegram API errors. Status, group statistics, and moderation-log reads are scoped to the current group; the moderation log retains its input bounds and UTF-16-safe single-line output. Permission inspection reports Telegram's actual bot role and capabilities. Blocked-word commands use group-scoped storage, validate 60-character input, attribute anonymous-admin actions to the group sender-chat ID, and report audit failures without falsely claiming that the change was rolled back. Warning commands verify the target's live group membership, refuse bots/self/admins/inactive users, preserve per-group warning history and limits, and fail closed when Telegram cannot verify the target role. Their output is normalized and bounded by Telegram UTF-16 message units. `tests/test_guard_router_v3.py` covers registration, authorization boundaries, storage reads/writes, output formatting, bounded inputs, audit failures, and Telegram failures. Neither the middleware nor this router is attached to the production GUARD or PLAYER entry point yet.
-4. Migrate remaining GUARD moderation handlers (mute/unmute, ban/unban, and their supporting callbacks) in small groups while retaining existing authorization checks and moderation semantics.
+4. Migrate GUARD membership events and automatic text/media moderation filters while retaining existing authorization checks and moderation semantics.
 5. Introduce a separate Router for PLAYER and migrate its queue/playback commands.
 6. Replace both executor-based entry points with explicit async polling lifecycle. Confirm shutdown closes each bot session cleanly.
 7. Update test fixtures and mocks to aiogram 3 models; do not delete or skip behavior tests to make the suite green.
@@ -86,7 +87,8 @@ VPS acceptance gate.
 
 ## Latest isolated CI validation
 
-- Latest successful push run: #871 at head `8ba926b2f41e0eba26e11f4d532708682d9c0963`.
-- Main suite: **434 tests passed, 45 skipped** on both Python 3.8 and Python 3.11.
-- Isolated aiogram 3.34.0 / Python 3.11 suite: **14 shared-access adapter tests** and **44 GUARD Router tests** passed.
-- The 45 skips include aiogram 3-only router tests in the legacy aiogram 2 matrix; those tests run in the dedicated aiogram 3 job.
+- Latest successful push run: #920 at head `aa6e0e61650dd46200854260bfaf267653e12acb`.
+- Main suite: **453 tests passed, 64 skipped** on both Python 3.8 and Python 3.11.
+- Isolated aiogram 3.34.0 / Python 3.11 suite: **14 shared-access adapter tests** and **63 GUARD Router tests** passed.
+- The 64 skips include aiogram 3-only router tests in the legacy aiogram 2 matrix; those tests run in the dedicated aiogram 3 job.
+- GUARD's isolated Router now covers its administrative commands, blocked-word management, warnings, mute/unmute with exact permission snapshots, and ban/unban with state verification. It is not yet connected to the production polling entry point.
