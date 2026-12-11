@@ -795,6 +795,7 @@ def build_dispatcher(bot):
         if is_protected_moderation_target(target, get_moderation_actor_id(message)):
             await message.reply("نمی‌توان این کاربر را مسدود کرد.")
             return
+        ban_request_attempted = False
         try:
             target_member = await message.bot.get_chat_member(message.chat.id, target.id)
             if is_protected_moderation_target(target, get_moderation_actor_id(message), target_member):
@@ -806,6 +807,7 @@ def build_dispatcher(bot):
             if not is_active_group_member(target_member):
                 await message.reply("این کاربر در حال حاضر عضو فعال گروه نیست؛ مسدودسازی انجام نشد.")
                 return
+            ban_request_attempted = True
             await message.bot.ban_chat_member(
                 message.chat.id, target.id, revoke_messages=False
             )
@@ -813,9 +815,16 @@ def build_dispatcher(bot):
                        "ban", "permanent")
             await message.reply("{} از گروه مسدود شد.".format(target.full_name))
         except BadRequest as exc:
-            logger.info("Ban rejected in chat %s for user %s: %s", message.chat.id, target.id, exc)
-            await message.reply("تلگرام درخواست مسدودسازی را رد کرد؛ وضعیت عضو و دسترسی Restrict members را بررسی کن.")
+            logger.info("Ban precondition/API request failed in chat %s for user %s: %s", message.chat.id, target.id, exc)
+            if ban_request_attempted:
+                await message.reply("تلگرام درخواست مسدودسازی را رد کرد؛ وضعیت عضو و دسترسی Restrict members را بررسی کن.")
+            else:
+                await message.reply("وضعیت عضویت کاربر از تلگرام دریافت نشد؛ هیچ درخواست مسدودسازی ارسال نشد.")
         except TelegramAPIError as exc:
+            if not ban_request_attempted:
+                logger.warning("Could not verify ban preconditions in chat %s for user %s: %s", message.chat.id, target.id, exc)
+                await message.reply("بررسی اولیه وضعیت کاربر ناموفق بود؛ هیچ درخواست مسدودسازی ارسال نشد. بعداً دوباره تلاش کن.")
+                return
             # A timeout/server error may arrive after Telegram applied the ban.
             confirmed = await verify_ban_state(
                 message.bot, message.chat.id, target.id, expected_banned=True
@@ -845,6 +854,7 @@ def build_dispatcher(bot):
         if is_protected_moderation_target(target, get_moderation_actor_id(message)):
             await message.reply("برای این کاربر نمی‌توان رفع مسدودی انجام داد.")
             return
+        unban_request_attempted = False
         try:
             target_member = await message.bot.get_chat_member(message.chat.id, target.id)
             if is_protected_moderation_target(target, get_moderation_actor_id(message), target_member):
@@ -853,6 +863,7 @@ def build_dispatcher(bot):
             if not is_banned_group_member(target_member):
                 await message.reply("این کاربر در حال حاضر مسدود نیست؛ عملیات رفع مسدودی انجام نشد.")
                 return
+            unban_request_attempted = True
             await message.bot.unban_chat_member(
                 message.chat.id, target.id, only_if_banned=True
             )
@@ -860,9 +871,16 @@ def build_dispatcher(bot):
                        "unban", "only_if_banned")
             await message.reply("مسدودی {} برداشته شد؛ کاربر می‌تواند دوباره با لینک دعوت وارد شود.".format(target.full_name))
         except BadRequest as exc:
-            logger.info("Unban rejected in chat %s for user %s: %s", message.chat.id, target.id, exc)
-            await message.reply("تلگرام درخواست رفع مسدودی را رد کرد؛ وضعیت عضو و دسترسی Restrict members را بررسی کن.")
+            logger.info("Unban precondition/API request failed in chat %s for user %s: %s", message.chat.id, target.id, exc)
+            if unban_request_attempted:
+                await message.reply("تلگرام درخواست رفع مسدودی را رد کرد؛ وضعیت عضو و دسترسی Restrict members را بررسی کن.")
+            else:
+                await message.reply("وضعیت عضویت کاربر از تلگرام دریافت نشد؛ هیچ درخواست رفع مسدودی ارسال نشد.")
         except TelegramAPIError as exc:
+            if not unban_request_attempted:
+                logger.warning("Could not verify unban preconditions in chat %s for user %s: %s", message.chat.id, target.id, exc)
+                await message.reply("بررسی اولیه وضعیت کاربر ناموفق بود؛ هیچ درخواست رفع مسدودی ارسال نشد. بعداً دوباره تلاش کن.")
+                return
             # Confirm the postcondition instead of assuming a failed response
             # means Telegram left the ban in place.
             confirmed = await verify_ban_state(
