@@ -48,12 +48,20 @@ class GuardRouterV3Tests(unittest.TestCase):
             if item.callback.__name__ == name
         )
 
+    def observer_handler(self, observer_name, name):
+        observer = getattr(self.router, observer_name)
+        return next(
+            item.callback for item in observer.handlers
+            if item.callback.__name__ == name
+        )
+
     def test_router_registers_and_attaches_to_dispatcher(self):
         dispatcher = Dispatcher()
         dispatcher.include_router(self.router)
         self.assertIs(self.router.parent_router, dispatcher)
         self.assertEqual(self.router.name, "mlbb_guard")
-        self.assertEqual(len(self.router.message.handlers), 16)
+        self.assertEqual(len(self.router.message.handlers), 15)
+        self.assertEqual(len(self.router.my_chat_member.handlers), 1)
 
     def test_start_help_handler_preserves_existing_help_response(self):
         from app.guard_router_v3 import GUARD_HELP_TEXT
@@ -968,7 +976,7 @@ class GuardRouterV3Tests(unittest.TestCase):
             new_chat_member=SimpleNamespace(status="administrator"),
         )
         with patch.object(self.module, "ensure_group") as ensure:
-            asyncio.run(self.handler("bot_membership_changed")(update))
+            asyncio.run(self.observer_handler("my_chat_member", "bot_membership_changed")(update))
         ensure.assert_called_once_with(-100123, "Test")
 
     def test_bot_membership_removed_preserves_existing_group_data(self):
