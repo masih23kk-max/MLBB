@@ -50,7 +50,7 @@ class GuardOutputFormattingTests(unittest.TestCase):
         from app.guard_bot import format_warning_history
 
         history = [
-            {"reason": ("🎵" * 300) + "\\nforged line", "created_at": "2026-12-11"}
+            {"reason": ("🎵" * 300) + "\nforged line", "created_at": "2026-12-11"}
             for _ in range(5)
         ]
         result = format_warning_history(999, history)
