@@ -686,6 +686,7 @@ def build_dispatcher(bot):
             await message.reply("مدت نامعتبر است. نمونه: /mute 10m یا /mute 1h30m (از ۱ دقیقه تا ۳۰ روز).")
             return
         snapshot_saved = False
+        restriction_request_attempted = False
         restriction_applied = False
         try:
             target_member = await message.bot.get_chat_member(message.chat.id, target.id)
@@ -715,6 +716,7 @@ def build_dispatcher(bot):
             save_mute_permissions(message.chat.id, target.id, original_permissions)
             snapshot_saved = True
             until = datetime.utcnow() + timedelta(seconds=seconds)
+            restriction_request_attempted = True
             await message.bot.restrict_chat_member(
                 message.chat.id, target.id,
                 permissions=types.ChatPermissions(
@@ -753,15 +755,24 @@ def build_dispatcher(bot):
                     delete_mute_permissions(message.chat.id, target.id)
                 except sqlite3.Error:
                     logger.exception("Could not remove rejected mute snapshot for chat %s user %s", message.chat.id, target.id)
-            logger.info("Mute rejected in chat %s for user %s: %s", message.chat.id, target.id, exc)
-            await message.reply("عملیات سکوت از طرف تلگرام رد شد. دسترسی Restrict members ربات و وضعیت عضو را بررسی کن.")
+            if restriction_request_attempted:
+                logger.info("Mute request rejected in chat %s for user %s: %s", message.chat.id, target.id, exc)
+                await message.reply("درخواست سکوت از طرف تلگرام رد شد. دسترسی Restrict members ربات و وضعیت عضو را بررسی کن.")
+            else:
+                logger.warning("Mute precondition lookup failed in chat %s for user %s: %s", message.chat.id, target.id, exc)
+                await message.reply("بررسی اولیه وضعیت عضو یا مجوزهای گروه از تلگرام ناموفق بود؛ هیچ درخواست سکوتی ارسال نشد.")
         except TelegramAPIError as exc:
-            # Network/server errors can be ambiguous: Telegram may have applied
-            # the restriction even if the response never reached this process.
-            # Keep the snapshot so an administrator can safely restore rights.
+            if not restriction_request_attempted:
+                # A failure while reading the member/group is not an ambiguous
+                # moderation result: no restriction request has been sent.
+                logger.warning("Could not verify mute preconditions in chat %s for user %s: %s", message.chat.id, target.id, exc)
+                await message.reply("بررسی اولیه وضعیت عضو یا مجوزهای گروه ناموفق بود؛ هیچ درخواست سکوتی ارسال نشد. بعداً دوباره تلاش کن.")
+                return
+            # Network/server errors can be ambiguous after the restriction
+            # request was sent. Keep the snapshot for a safe possible rollback.
             logger.warning("Mute outcome may be unknown in chat %s for user %s; keeping permission snapshot: %s", message.chat.id, target.id, exc)
             await message.reply(
-                "پاسخ تلگرام قطعی نبود؛ سابقه دسترسی قبلی حفظ شد. وضعیت عضو را بررسی کن و اگر سکوت اعمال شده بود، /unmute را اجرا کن."
+                "پاسخ درخواست سکوت قطعی نبود؛ سابقه دسترسی قبلی حفظ شده است. وضعیت عضو را بررسی کن و فقط اگر سکوت اعمال شده بود، /unmute را اجرا کن."
             )
 
     @dispatcher.message_handler(commands=["unmute"])
