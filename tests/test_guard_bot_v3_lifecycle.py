@@ -109,6 +109,7 @@ class GuardBotV3LifecycleTests(unittest.TestCase):
             self.module.main()
         run.assert_called_once()
         lifecycle.assert_called_once_with()
+        run.call_args.args[0].close()
 
 
 if __name__ == "__main__":
