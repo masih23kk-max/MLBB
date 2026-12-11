@@ -88,6 +88,29 @@ class ObserverFrameMonitorTests(unittest.TestCase):
         )))
         self.assertIsNone(monitor.snapshot()["player_ssrc"])
 
+    def test_receive_health_expires_after_stale_timeout(self):
+        monitor = ObserverFrameMonitor(
+            -1001, player_user_id=9001, clock=lambda: 10.0,
+            stale_after_seconds=3.0,
+        )
+        monitor.set_participants([
+            SimpleNamespace(user_id=9001, source=101)
+        ])
+        monitor.handle_update(None, SimpleNamespace(
+            chat_id=-1001, frames=[SimpleNamespace(ssrc=101, frame=b"x")]
+        ))
+        fresh = monitor.snapshot(now=12.0)
+        stale = monitor.snapshot(now=14.0)
+        self.assertTrue(fresh["player_receiving"])
+        self.assertFalse(stale["player_receiving"])
+        self.assertFalse(stale["receiving"])
+
+    def test_rejects_non_positive_stale_timeout(self):
+        for timeout in (0, -1, True, "5"):
+            with self.subTest(timeout=timeout):
+                with self.assertRaises(ValueError):
+                    ObserverFrameMonitor(-1001, stale_after_seconds=timeout)
+
     def test_ignores_other_chats_and_empty_frame_updates(self):
         monitor = ObserverFrameMonitor(-1001, clock=lambda: 1.0)
         self.assertFalse(monitor.handle_update(
