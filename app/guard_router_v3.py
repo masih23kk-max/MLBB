@@ -11,7 +11,7 @@ import asyncio
 from datetime import datetime, timedelta
 
 from aiogram import Router
-from aiogram.exceptions import BadRequest, TelegramAPIError
+from aiogram.exceptions import TelegramBadRequest as BadRequest, TelegramAPIError
 from aiogram.filters import Command
 from aiogram.types import Message, ChatPermissions
 
