@@ -4,7 +4,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from aiogram import Bot, Dispatcher
+from aiogram import Bot, Dispatcher, types
 from aiogram.dispatcher.handler import CancelHandler
 
 from app import group_access
@@ -117,9 +117,13 @@ class AllowedGroupTests(unittest.TestCase):
         bot = Bot(token="123456:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi")
         dispatcher = Dispatcher(bot)
         dispatcher.middleware.setup(group_access.AllowedGroupMiddleware())
-        message = SimpleNamespace(
-            chat=SimpleNamespace(id=-1009876543210, type="supergroup")
+        message = types.Message(
+            message_id=1,
+            date=__import__("datetime").datetime.now(),
+            chat=types.Chat(id=-1009876543210, type="supergroup"),
+            from_user=types.User(id=55, is_bot=False, first_name="Member"),
         )
+        update = types.Update(update_id=1, message=message)
         handler_called = []
 
         async def handler(_message):
@@ -129,9 +133,9 @@ class AllowedGroupTests(unittest.TestCase):
         with patch.object(group_access, "ALLOWED_GROUP_ID", -1001234567890), patch.object(
             group_access, "ALLOWED_GROUP_IDS", frozenset()
         ):
-            # Exercise the same Handler.notify path used by Dispatcher.process_update.
-            # Aiogram catches CancelHandler here and returns without dispatching handlers.
-            result = asyncio.run(dispatcher.message_handlers.notify(message))
+            # Exercise the real update pipeline so the pre-dispatch allowlist
+            # middleware runs before Aiogram's FSM/state filters.
+            result = asyncio.run(dispatcher.process_update(update))
 
         self.assertEqual(result, [])
         self.assertEqual(handler_called, [])
