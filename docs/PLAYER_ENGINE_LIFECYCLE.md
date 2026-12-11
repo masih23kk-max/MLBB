@@ -17,7 +17,7 @@ the source revision used for the pinned 3.0.1 release.
 - A second `start()` on the same instance raises
   `PyTgCallsAlreadyRunning`; it is not a restart operation.
 - The inspected public `Utilities` API exposes `start()` and `run()`, but no
-  public engine-wide `stop()`, `restart()`, or health-status method.
+  public engine-wide `stop()`, `restart()`, or process-wide health method.
 - `leave_call(chat_id)` stops one chat's native call and leaves that Telegram
   call. It does not restart the PyTgCalls engine.
 - Connection-change callbacks describe an individual call's connection state;
@@ -33,6 +33,9 @@ the source revision used for the pinned 3.0.1 release.
   heard by participants. A native reader can remain registered while its media
   path is stalled. PyTgCalls 3.0.1 does not expose a documented public outgoing
   audio-frame counter or process-wide media-health API.
+- PyTgCalls 3.0.1 declares `ntgcalls>=3.0.2,<4.0.0` rather than an exact
+  native dependency version. A deployment lockfile should pin the resolved
+  native wheel and its hash for repeatable builds.
 - PyTgCalls uses an internal native `NTgCalls` binding. Restarting or replacing
   private internals is not treated as a supported recovery strategy here.
 
