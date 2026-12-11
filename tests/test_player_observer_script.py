@@ -1,0 +1,37 @@
+import unittest
+
+from scripts.player_observer import parse_args, positive_float, positive_int
+
+
+class PlayerObserverCliTests(unittest.TestCase):
+    def test_parses_required_group_and_player_ids(self):
+        args = parse_args([
+            "--chat-id", "-100123",
+            "--player-user-id", "456",
+        ])
+        self.assertEqual(args.chat_id, -100123)
+        self.assertEqual(args.player_user_id, 456)
+        self.assertEqual(args.interval, 2.0)
+        self.assertEqual(args.stale_after, 5.0)
+
+    def test_parses_custom_polling_and_stale_threshold(self):
+        args = parse_args([
+            "--chat-id", "-100123",
+            "--player-user-id", "456",
+            "--interval", "1.5",
+            "--stale-after", "4",
+        ])
+        self.assertEqual(args.interval, 1.5)
+        self.assertEqual(args.stale_after, 4.0)
+
+    def test_rejects_non_positive_values(self):
+        for value in ("0", "-1", "nope"):
+            with self.subTest(value=value):
+                with self.assertRaises(Exception):
+                    positive_int(value)
+                with self.assertRaises(Exception):
+                    positive_float(value)
+
+
+if __name__ == "__main__":
+    unittest.main()
