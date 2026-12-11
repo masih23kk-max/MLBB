@@ -138,7 +138,7 @@ class GuardModerationCommandTests(unittest.TestCase):
 
         message.bot.restrict_chat_member.assert_not_awaited()
         message.reply.assert_awaited_once()
-        self.assertIn("مجوزهای پیش‌فرض", message.reply.await_args.args[0])
+        self.assertIn("سابقه امن", message.reply.await_args.args[0])
 
     def test_unmute_refuses_partial_modern_group_permissions(self):
         target = SimpleNamespace(id=77, is_bot=False, full_name="Member")
