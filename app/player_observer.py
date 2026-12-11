@@ -291,8 +291,8 @@ async def start_audio_observation(
             "Observer mode requires the optional PyTgCalls runtime"
         ) from exc
     register_observer_frame_handler(calls, monitor)
-    await calls.record(chat_id, RecordStream(audio=True))
     monitor.begin_participant_snapshot()
+    await calls.record(chat_id, RecordStream(audio=True))
     participants = await calls.get_participants(chat_id)
     monitor.set_participants(participants)
     return monitor
