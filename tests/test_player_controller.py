@@ -135,16 +135,60 @@ class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.controller._observed[-1001], ("idle", None))
         self.assertEqual(self.calls.leave_call.await_count, 2)
 
-    async def test_removed_group_leave_failure_is_retried(self):
+    async def test_removed_group_leave_failure_uses_backoff(self):
         self.states = [state()]
         await self.controller.reconcile_once()
         self.states = []
         self.calls.leave_call.side_effect = [RuntimeError("temporary"), None]
         await self.controller.reconcile_once()
         self.assertIn(-1001, self.controller._observed)
+        self.assertEqual(self.controller._retry_attempts[-1001], 1)
+        await self.controller.reconcile_once()
+        self.calls.leave_call.assert_awaited_once_with(-1001)
+        self.controller._retry_after[-1001] = time.monotonic() - 1
         await self.controller.reconcile_once()
         self.assertNotIn(-1001, self.controller._observed)
         self.assertEqual(self.calls.leave_call.await_count, 2)
+
+    async def test_idle_leave_failure_uses_backoff(self):
+        self.states = [state()]
+        await self.controller.reconcile_once()
+        self.states = [state(status="idle", item_id=None, source=None)]
+        self.calls.leave_call.side_effect = [RuntimeError("temporary"), None]
+        await self.controller.reconcile_once()
+        self.assertEqual(self.controller._retry_attempts[-1001], 1)
+        await self.controller.reconcile_once()
+        self.calls.leave_call.assert_awaited_once_with(-1001)
+        self.controller._retry_after[-1001] = time.monotonic() - 1
+        await self.controller.reconcile_once()
+        self.assertEqual(self.calls.leave_call.await_count, 2)
+        self.assertEqual(self.controller._observed[-1001], ("idle", None))
+
+    async def test_pause_failure_retries_without_restarting_stream(self):
+        self.states = [state()]
+        await self.controller.reconcile_once()
+        self.states = [state(status="paused")]
+        self.calls.pause.side_effect = [RuntimeError("temporary"), None]
+        await self.controller.reconcile_once()
+        self.assertEqual(self.controller._observed[-1001], ("playing", 1))
+        self.controller._retry_after[-1001] = time.monotonic() - 1
+        await self.controller.reconcile_once()
+        self.calls.play.assert_awaited_once()
+        self.calls.pause.assert_awaited_with(-1001)
+        self.assertEqual(self.controller._observed[-1001], ("paused", 1))
+
+    async def test_resume_failure_retries_without_restarting_stream(self):
+        self.states = [state(status="paused")]
+        await self.controller.reconcile_once()
+        self.states = [state(status="playing")]
+        self.calls.resume.side_effect = [RuntimeError("temporary"), None]
+        await self.controller.reconcile_once()
+        self.assertEqual(self.controller._observed[-1001], ("paused", 1))
+        self.controller._retry_after[-1001] = time.monotonic() - 1
+        await self.controller.reconcile_once()
+        self.calls.play.assert_awaited_once()
+        self.calls.resume.assert_awaited_with(-1001)
+        self.assertEqual(self.controller._observed[-1001], ("playing", 1))
 
     async def test_shutdown_leaves_active_group_call(self):
         self.states = [state()]
