@@ -195,6 +195,27 @@ def format_blocked_words(words, max_utf16_units=3500):
     return "\n".join(lines)
 
 
+def format_warning_history(total, history, max_utf16_units=3500):
+    """Format recent warning history within Telegram's message-size ceiling."""
+    header = "تعداد کل اخطارها: {}".format(total)
+    lines = [header]
+    used_units = len(header.encode("utf-16-le")) // 2
+    for index, item in enumerate(history, 1):
+        reason = _truncate_utf16_text(item.get("reason") or "بدون توضیح", 180)
+        created_at = _truncate_utf16_text(item.get("created_at", ""), 40)
+        line = "{}. {} | {}".format(index, reason, created_at)
+        line_units = len(line.encode("utf-16-le")) // 2
+        if used_units + 1 + line_units > max_utf16_units:
+            notice = "… ادامه سوابق در این پیام نمایش داده نشد."
+            notice_units = len(notice.encode("utf-16-le")) // 2
+            if used_units + 1 + notice_units <= max_utf16_units:
+                lines.append(notice)
+            break
+        lines.append(line)
+        used_units += 1 + line_units
+    return "\n".join(lines)
+
+
 def format_moderation_log(entries, max_utf16_units=3500):
     """Format a bounded moderation log without oversized Telegram replies."""
     header = "آخرین رویدادهای مدیریتی:"
@@ -765,12 +786,7 @@ def build_dispatcher(bot):
         if not history:
             await message.reply("این کاربر در این گروه اخطاری ندارد.")
             return
-        lines = ["تعداد کل اخطارها: {}".format(total)]
-        for index, item in enumerate(history, 1):
-            lines.append("{}. {} | {}".format(
-                index, item["reason"] or "بدون توضیح", item["created_at"]
-            ))
-        await message.reply("\n".join(lines))
+        await message.reply(format_warning_history(total, history))
 
 
     @dispatcher.message_handler(commands=["mute"])
