@@ -63,7 +63,7 @@ class DeploymentTemplateTests(unittest.TestCase):
     def test_deployment_gate_and_network_backup_caveats_are_explicit(self):
         guide = (ROOT / "docs" / "DEPLOYMENT_LINUX.md").read_text(encoding="utf-8")
         self.assertIn("Do not enable or start these units yet", guide)
-        self.assertIn("cloud-metadata", guide)
+        self.assertIn("cloud metadata", guide)
         self.assertIn("DNS-rebinding", guide)
         self.assertIn("direct outbound bypass is denied", guide)
         self.assertIn("PLAYER media egress is a hard deployment blocker", guide)
