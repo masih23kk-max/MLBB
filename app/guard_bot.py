@@ -276,10 +276,10 @@ async def reply_moderation_completion(
 ):
     """Report the external action truthfully, including audit/reply failures."""
     if warning_text:
-        success_text += "\\n⚠️ " + warning_text
+        success_text += "\n⚠️ " + warning_text
     elif not audit_saved:
         success_text += (
-            "\\n⚠️ عملیات انجام شد، اما ثبت گزارش مدیریتی در پایگاه‌داده ناموفق بود."
+            "\n⚠️ عملیات انجام شد، اما ثبت گزارش مدیریتی در پایگاه‌داده ناموفق بود."
         )
     try:
         await message.reply(success_text)
