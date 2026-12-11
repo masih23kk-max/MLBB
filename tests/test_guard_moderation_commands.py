@@ -130,7 +130,7 @@ class GuardModerationCommandTests(unittest.TestCase):
         target = SimpleNamespace(id=77, is_bot=False, full_name="Member")
         message = self.make_message("unmute", target)
         message.bot.get_chat_member.return_value = SimpleNamespace(
-            status="member", is_member=True
+            status="restricted", is_member=True
         )
         message.bot.get_chat.return_value = SimpleNamespace(permissions=None)
 
@@ -802,6 +802,51 @@ class GuardModerationCommandTests(unittest.TestCase):
         message.reply.assert_awaited_once()
         self.assertIn("هیچ درخواست سکوتی ارسال نشد", message.reply.await_args.args[0])
         self.assertNotIn("سابقه دسترسی قبلی حفظ شده", message.reply.await_args.args[0])
+
+    def test_unmute_cleans_expired_snapshot_without_changing_member_permissions(self):
+        target = SimpleNamespace(id=77, is_bot=False, full_name="Member")
+        message = self.make_message("unmute", target)
+        message.bot.get_chat_member.return_value = SimpleNamespace(
+            status="member", is_member=True
+        )
+
+        async def run():
+            with mock.patch.object(
+                guard_bot, "require_admin", new=mock.AsyncMock(return_value=True)
+            ), mock.patch.object(
+                guard_bot, "delete_mute_permissions", return_value=1
+            ) as delete_snapshot, mock.patch.object(
+                guard_bot, "safe_log_action", return_value=True
+            ), mock.patch.object(
+                guard_bot, "get_mute_permissions"
+            ) as get_snapshot:
+                await self.handlers["unmute_user"](message)
+                delete_snapshot.assert_called_once_with(message.chat.id, target.id)
+                get_snapshot.assert_not_called()
+
+        asyncio.run(run())
+        message.bot.restrict_chat_member.assert_not_awaited()
+        self.assertIn("دسترسی‌هایش تغییر نکرد", message.reply.await_args.args[0])
+
+    def test_unmute_does_not_apply_permissions_when_member_has_no_active_mute(self):
+        target = SimpleNamespace(id=77, is_bot=False, full_name="Member")
+        message = self.make_message("unmute", target)
+        message.bot.get_chat_member.return_value = SimpleNamespace(
+            status="member", is_member=True
+        )
+
+        async def run():
+            with mock.patch.object(
+                guard_bot, "require_admin", new=mock.AsyncMock(return_value=True)
+            ), mock.patch.object(
+                guard_bot, "delete_mute_permissions", return_value=0
+            ) as delete_snapshot:
+                await self.handlers["unmute_user"](message)
+                delete_snapshot.assert_called_once_with(message.chat.id, target.id)
+
+        asyncio.run(run())
+        message.bot.restrict_chat_member.assert_not_awaited()
+        self.assertIn("محدودیت سکوت ندارد", message.reply.await_args.args[0])
 
 
 if __name__ == "__main__":
