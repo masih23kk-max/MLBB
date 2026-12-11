@@ -140,6 +140,17 @@ live under `/var/lib/mlbb`, a systemd-managed state directory with mode 0700.
 - Keep `/var/lib/mlbb` backed up with the services stopped or with a
   SQLite-consistent backup method. Test restoration before relying on it.
   Database backups and Telethon session files are sensitive.
+  The repository includes an online, verified backup helper. It uses SQLite's
+  backup API (so committed WAL data is included), runs integrity and foreign-key
+  checks, writes a mode-0600 temporary file, and atomically publishes the result:
+
+  ```bash
+  sudo -u mlbb /opt/mlbb/.venv/bin/python -m scripts.backup_database \\
+    --destination /var/lib/mlbb/backups/mlbb-$(date -u +%Y%m%dT%H%M%SZ).sqlite3
+  ```
+
+  Keep backup copies encrypted and off-host as well; this command creates a
+  consistent local backup but does not provide off-site retention or encryption.
 - Restrict PLAYER's outbound network access at the host firewall/container
   boundary. Block loopback, private, link-local, and cloud-metadata destinations
   to mitigate SSRF through media URLs. Application URL checks alone are not a
