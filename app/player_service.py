@@ -87,10 +87,6 @@ async def run_service(client, calls, wait_fn=None, controller=None):
         client_start_attempted = True
         await client.start()
         _restrict_session_file_permissions(client)
-        await calls.start()
-        logger.info("MLBB PLAYER live-call service started")
-        if controller is not None:
-            controller_task = asyncio.create_task(controller.run())
         disconnected = getattr(client, "disconnected", None)
         if disconnected is not None and hasattr(disconnected, "__await__"):
             async def watch_disconnect():
@@ -102,6 +98,10 @@ async def run_service(client, calls, wait_fn=None, controller=None):
                     ) from exc
                 raise RuntimeError("Telegram client disconnected unexpectedly")
             disconnect_task = asyncio.create_task(watch_disconnect())
+        await calls.start()
+        logger.info("MLBB PLAYER live-call service started")
+        if controller is not None:
+            controller_task = asyncio.create_task(controller.run())
         wait_operation = wait_fn() if wait_fn is not None else asyncio.Event().wait()
         wait_task = asyncio.create_task(wait_operation)
         watched_tasks = [wait_task]
@@ -124,7 +124,7 @@ async def run_service(client, calls, wait_fn=None, controller=None):
         for task in (controller_task, wait_task, disconnect_task):
             if task is not None and not task.done():
                 task.cancel()
-        for task in (controller_task, wait_task):
+        for task in (controller_task, wait_task, disconnect_task):
             if task is not None:
                 try:
                     await task
