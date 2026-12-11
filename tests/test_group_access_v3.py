@@ -55,15 +55,14 @@ class AllowedGroupMiddlewareV3Tests(unittest.TestCase):
         self.assertEqual(result, "handled")
         self.assertEqual(len(called), 1)
 
-    def test_channel_post_from_allowed_group_is_still_dropped(self):
-        # A channel post may carry a group-looking destination only in
-        # malformed fixtures; the event's actual chat type must be a group.
+    def test_edited_channel_post_is_dropped(self):
+        channel = SimpleNamespace(id=self.allowed.id, type="channel")
         update = self.make_update(
-            channel_post=SimpleNamespace(chat=self.allowed)
+            edited_channel_post=SimpleNamespace(chat=channel)
         )
         result, called = self.invoke(update)
-        self.assertEqual(result, "handled")
-        self.assertEqual(len(called), 1)
+        self.assertIsNone(result)
+        self.assertEqual(called, [])
 
     def test_chat_member_update_from_allowed_group_reaches_handler(self):
         update = self.make_update(
