@@ -556,7 +556,7 @@ class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_multiple_groups_keep_independent_live_playback(self):
         with patch.object(
-            group_access, "ALLOWED_GROUP_IDS", frozenset({-1001, -1002})
+            group_access_common, "ALLOWED_GROUP_IDS", frozenset({-1001, -1002})
         ):
             self.states = [
                 state(chat_id=-1001, item_id=11),
@@ -571,11 +571,11 @@ class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
     async def test_newly_unauthorized_group_is_forced_to_leave(self):
         self.states = [state(chat_id=-1002)]
         with patch.object(
-            group_access, "ALLOWED_GROUP_IDS", frozenset({-1001, -1002})
+            group_access_common, "ALLOWED_GROUP_IDS", frozenset({-1001, -1002})
         ):
             await self.controller.reconcile_once()
         self.assertIn(-1002, self.controller._observed)
-        with patch.object(group_access, "ALLOWED_GROUP_IDS", frozenset()):
+        with patch.object(group_access_common, "ALLOWED_GROUP_IDS", frozenset()):
             self.states = [state(chat_id=-1002)]
             await self.controller.reconcile_once()
         self.calls.leave_call.assert_awaited_with(-1002)
@@ -584,11 +584,11 @@ class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
     async def test_removed_group_call_is_released_after_allowlist_revocation(self):
         self.states = [state(chat_id=-1002)]
         with patch.object(
-            group_access, "ALLOWED_GROUP_IDS", frozenset({-1001, -1002})
+            group_access_common, "ALLOWED_GROUP_IDS", frozenset({-1001, -1002})
         ):
             await self.controller.reconcile_once()
         self.states = []
-        with patch.object(group_access, "ALLOWED_GROUP_IDS", frozenset()):
+        with patch.object(group_access_common, "ALLOWED_GROUP_IDS", frozenset()):
             await self.controller.reconcile_once()
         self.calls.leave_call.assert_awaited_with(-1002)
         self.assertNotIn(-1002, self.controller._observed)
@@ -596,11 +596,11 @@ class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
     async def test_failed_leave_after_revocation_is_retried(self):
         self.states = [state(chat_id=-1002)]
         with patch.object(
-            group_access, "ALLOWED_GROUP_IDS", frozenset({-1001, -1002})
+            group_access_common, "ALLOWED_GROUP_IDS", frozenset({-1001, -1002})
         ):
             await self.controller.reconcile_once()
         self.calls.leave_call.side_effect = [RuntimeError("temporary"), None]
-        with patch.object(group_access, "ALLOWED_GROUP_IDS", frozenset()):
+        with patch.object(group_access_common, "ALLOWED_GROUP_IDS", frozenset()):
             self.states = [state(chat_id=-1002)]
             await self.controller.reconcile_once()
             self.assertIn(-1002, self.controller._observed)
@@ -612,10 +612,10 @@ class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
     async def test_shutdown_releases_group_even_after_allowlist_revocation(self):
         self.states = [state(chat_id=-1002)]
         with patch.object(
-            group_access, "ALLOWED_GROUP_IDS", frozenset({-1001, -1002})
+            group_access_common, "ALLOWED_GROUP_IDS", frozenset({-1001, -1002})
         ):
             await self.controller.reconcile_once()
-        with patch.object(group_access, "ALLOWED_GROUP_IDS", frozenset()):
+        with patch.object(group_access_common, "ALLOWED_GROUP_IDS", frozenset()):
             await self.controller.shutdown()
         self.calls.leave_call.assert_awaited_with(-1002)
         self.assertEqual(self.controller._observed, {})
