@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from aiogram import Router
 from aiogram.exceptions import BadRequest, TelegramAPIError
 from aiogram.filters import Command
-from aiogram.types import Message
+from aiogram.types import Message, ChatPermissions
 
 from app.group_access_v3 import is_allowed_group
 from app.moderation import build_unmute_permissions, parse_duration
@@ -857,8 +857,7 @@ def create_guard_router():
                 await message.bot.restrict_chat_member(
                     message.chat.id,
                     target.id,
-                    permissions=message.bot.__class__.__module__ and
-                    __import__("aiogram").types.ChatPermissions(
+                    permissions=ChatPermissions(
                         can_send_messages=False,
                         can_send_media_messages=False,
                         can_send_polls=False,
