@@ -32,7 +32,7 @@ live under `/var/lib/mlbb`, a systemd-managed state directory with mode 0700.
    cd /opt/mlbb
    python3.11 -m venv .venv
    .venv/bin/python -m pip install --upgrade pip
-   .venv/bin/python -m pip install -r requirements.txt
+   .venv/bin/python -m pip install -r requirements-aiogram3.txt
    .venv/bin/python -m pip install -r requirements-player.txt
    ```
 
@@ -78,16 +78,14 @@ live under `/var/lib/mlbb`, a systemd-managed state directory with mode 0700.
 
 ## Important deployment caveats
 
-- The current bot adapter is pinned to aiogram 2.25.1. The aiogram maintainers
-  state that 2.x is no longer maintained and security fixes are released only
-  for the latest 3.x line. Treat migration to aiogram 3.x as a
-  production-readiness blocker. The current aiogram 3.34.0 release requires
-  Python >=3.11, so the production runtime must be Python 3.11 or newer; the
-  existing Python 3.8 CI job only protects compatibility of the current code
-  and must be retired or split when the migration lands. Do not upgrade the
-  major version in place: its dispatcher, filters, exception classes, and
-  startup APIs differ, so migrate in a dedicated change with handler-by-handler
-  regression tests and both bot polling tests.
+-   The deployment units now launch the isolated aiogram 3 entry points:
+  `app.guard_bot_v3` and `app.player_bot_v3`. Install `requirements-aiogram3.txt`
+  (not the legacy `requirements.txt`) in the production virtual environment.
+  aiogram 3.34.0 requires Python >=3.11. The legacy `requirements.txt` remains
+  pinned to aiogram 2 only for the existing compatibility/regression test
+  matrix; the dedicated aiogram 3 CI job validates both migrated Routers and
+  their polling lifecycles. Do not run the legacy `app.guard_bot` or
+  `app.player_bot` entry points with the aiogram 3 environment.
   References:
   https://github.com/aiogram/aiogram/blob/dev-3.x/SECURITY.md
   https://docs.aiogram.dev/en/latest/
