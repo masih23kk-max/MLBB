@@ -54,6 +54,32 @@ class ObserverFrameMonitor:
         self.max_buffered_participant_events = 256
         self._participant_events_overflowed = False
         self._participant_mapping_valid = False
+        # Connection health is independent from frame freshness. A reconnect
+        # requires a new participant snapshot and newly received frames.
+        self.connected = True
+        self.connection_generation = 0
+
+    def mark_disconnected(self):
+        """Invalidate receive health and SSRC ownership after transport loss."""
+        if not self.connected:
+            return False
+        self.connected = False
+        self.connection_generation += 1
+        self.last_frame_at = None
+        self.last_player_frame_at = None
+        self.begin_participant_snapshot()
+        return True
+
+    def mark_connected(self):
+        """Mark transport restored without trusting pre-disconnect media state."""
+        if self.connected:
+            return False
+        self.connected = True
+        self.connection_generation += 1
+        self.last_frame_at = None
+        self.last_player_frame_at = None
+        self.begin_participant_snapshot()
+        return True
 
     @property
     def participant_mapping_valid(self):
@@ -77,6 +103,11 @@ class ObserverFrameMonitor:
         """
         self._ssrc_to_user.clear()
         self._user_to_ssrc.clear()
+        if not self.connected:
+            self._participant_events.clear()
+            self._participant_snapshot_loaded = False
+            self._participant_mapping_valid = False
+            return
         if self._participant_events_overflowed:
             # We lost event ordering information. An old snapshot plus a
             # truncated event buffer cannot establish authoritative ownership.
@@ -125,7 +156,7 @@ class ObserverFrameMonitor:
 
     def handle_participant_update(self, _engine, update):
         """Consume JOINED/UPDATED/LEFT/KICKED participant notifications."""
-        if getattr(update, "chat_id", None) != self.chat_id:
+        if not self.connected or getattr(update, "chat_id", None) != self.chat_id:
             return False
         participant = getattr(update, "participant", None)
         action = getattr(update, "action", None)
@@ -162,7 +193,7 @@ class ObserverFrameMonitor:
 
     def handle_update(self, _engine, update):
         """Consume an incoming audio update without retaining its payload."""
-        if getattr(update, "chat_id", None) != self.chat_id:
+        if not self.connected or getattr(update, "chat_id", None) != self.chat_id:
             return False
         frames = getattr(update, "frames", None)
         if not frames:
@@ -217,6 +248,8 @@ class ObserverFrameMonitor:
             "chat_id": self.chat_id,
             "player_user_id": self.player_user_id,
             "participant_mapping_valid": self._participant_mapping_valid,
+            "connected": self.connected,
+            "connection_generation": self.connection_generation,
             "frame_count": self.frame_count,
             "player_frame_count": self.player_frame_count,
             "unmatched_frame_count": self.unmatched_frame_count,
@@ -226,12 +259,14 @@ class ObserverFrameMonitor:
             "ssrcs": sorted(self.ssrcs.keys()),
             "player_ssrc": self._user_to_ssrc.get(self.player_user_id),
             "receiving": (
-                self.frame_count > 0
+                self.connected
+                and self.frame_count > 0
                 and age is not None
                 and age <= self.stale_after_seconds
             ),
             "player_receiving": (
-                self.player_user_id is not None
+                self.connected
+                and self.player_user_id is not None
                 and self._participant_mapping_valid
                 and self.player_frame_count > 0
                 and player_age is not None
