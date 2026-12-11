@@ -710,5 +710,72 @@ class GuardModerationCommandTests(unittest.TestCase):
         self.assertIn("هیچ درخواست رفع مسدودی ارسال نشد", message.reply.await_args.args[0])
 
 
+    def test_completion_message_discloses_audit_failure_without_reversing_success(self):
+        message = SimpleNamespace(
+            chat=SimpleNamespace(id=-100123),
+            reply=mock.AsyncMock(),
+        )
+
+        asyncio.run(
+            guard_bot.reply_moderation_completion(
+                message, "عضو مسدود شد.", audit_saved=False
+            )
+        )
+
+        text = message.reply.await_args.args[0]
+        self.assertIn("عضو مسدود شد", text)
+        self.assertIn("ثبت گزارش مدیریتی", text)
+
+    def test_ban_confirmation_delivery_failure_does_not_recheck_or_misreport_ban(self):
+        class TelegramUnavailable(Exception):
+            pass
+
+        target = SimpleNamespace(id=77, is_bot=False, full_name="Member")
+        message = self.make_message("ban", target)
+        message.bot.get_chat_member.return_value = SimpleNamespace(status="member")
+        message.reply.side_effect = TelegramUnavailable("reply timeout")
+
+        async def run():
+            with mock.patch.object(
+                guard_bot, "TelegramAPIError", TelegramUnavailable
+            ), mock.patch.object(
+                guard_bot, "require_admin", new=mock.AsyncMock(return_value=True)
+            ), mock.patch.object(guard_bot, "safe_log_action", return_value=True):
+                with self.assertLogs(guard_bot.logger, level="ERROR"):
+                    await self.handlers["ban_user"](message)
+
+        asyncio.run(run())
+        message.bot.ban_chat_member.assert_awaited_once()
+        self.assertEqual(message.bot.get_chat_member.await_count, 1)
+        message.reply.assert_awaited_once()
+
+    def test_unmute_reports_restoration_when_snapshot_cleanup_fails(self):
+        target = SimpleNamespace(id=77, is_bot=False, full_name="Member")
+        message = self.make_message("unmute", target)
+        message.bot.get_chat_member.return_value = SimpleNamespace(
+            status="member", is_member=True
+        )
+
+        async def run():
+            with mock.patch.object(
+                guard_bot, "require_admin", new=mock.AsyncMock(return_value=True)
+            ), mock.patch.object(
+                guard_bot, "get_mute_permissions",
+                return_value={"can_send_messages": True}
+            ), mock.patch.object(
+                guard_bot, "delete_mute_permissions",
+                side_effect=sqlite3.OperationalError("disk error")
+            ):
+                with self.assertLogs(guard_bot.logger, level="ERROR"):
+                    await self.handlers["unmute_user"](message)
+
+        asyncio.run(run())
+        message.bot.restrict_chat_member.assert_awaited_once()
+        text = message.reply.await_args.args[0]
+        self.assertIn("بازگردانده شد", text)
+        self.assertIn("پاک‌سازی سابقه", text)
+        self.assertNotIn("بازیابی امن دسترسی‌ها به‌دلیل خطای پایگاه‌داده انجام نشد", text)
+
+
 if __name__ == "__main__":
     unittest.main()
