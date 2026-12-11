@@ -10,7 +10,7 @@ class GuardOutputFormattingTests(unittest.TestCase):
             {
                 "action": "warn",
                 "created_at": "2026-12-11 16:30:00",
-                "details": ("🎵" * 300) + "\\nforged extra line",
+                "details": ("🎵" * 300) + "\nforged extra line",
             }
             for _ in range(20)
         ]
