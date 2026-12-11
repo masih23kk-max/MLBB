@@ -30,6 +30,9 @@ from app.guard_storage import (
     log_action,
     record_message,
     set_setting,
+    save_mute_permissions,
+    get_mute_permissions,
+    delete_mute_permissions,
 )
 
 logging.basicConfig(level=getattr(logging, LOG_LEVEL, logging.INFO))
@@ -590,11 +593,12 @@ def build_dispatcher(bot):
     async def mute_user(message: types.Message):
         if not await require_admin(message):
             return
-        if (not message.reply_to_message or message.reply_to_message.sender_chat
-                or not message.reply_to_message.from_user):
+        reply = message.reply_to_message
+        if (not reply or getattr(reply, "sender_chat", None)
+                or not getattr(reply, "from_user", None)):
             await message.reply("برای سکوت، روی پیام عضو ریپلای کن و مثلاً /mute 10m بفرست.")
             return
-        target = message.reply_to_message.from_user
+        target = reply.from_user
         if is_protected_moderation_target(target, get_moderation_actor_id(message)):
             await message.reply("نمی‌توان این کاربر را بی‌صدا کرد.")
             return
@@ -603,6 +607,7 @@ def build_dispatcher(bot):
         if seconds is None:
             await message.reply("مدت نامعتبر است. نمونه: /mute 10m یا /mute 1h30m (از ۱ دقیقه تا ۳۰ روز).")
             return
+        snapshot_saved = False
         try:
             target_member = await message.bot.get_chat_member(message.chat.id, target.id)
             if is_protected_moderation_target(target, get_moderation_actor_id(message), target_member):
@@ -611,13 +616,23 @@ def build_dispatcher(bot):
             if not is_active_group_member(target_member):
                 await message.reply("این کاربر در حال حاضر عضو فعال گروه نیست.")
                 return
+            # Save the group's effective defaults before applying the mute.
+            # Unmute must restore this exact snapshot, not newer defaults that
+            # might accidentally grant extra rights or erase custom restrictions.
+            chat = await message.bot.get_chat(message.chat.id)
+            original_permissions = build_unmute_permissions(chat.permissions)
+            if original_permissions is None:
+                await message.reply(
+                    "مجوزهای فعلی گروه کامل دریافت نشد؛ برای جلوگیری از تغییر ناخواسته دسترسی‌ها، سکوت انجام نشد."
+                )
+                return
+            save_mute_permissions(message.chat.id, target.id, original_permissions)
+            snapshot_saved = True
             until = datetime.utcnow() + timedelta(seconds=seconds)
             await message.bot.restrict_chat_member(
                 message.chat.id, target.id,
                 permissions=types.ChatPermissions(
                     can_send_messages=False,
-                    # aiogram 2.25.1 exposes the legacy media permission field.
-                    # Keep this constructor compatible with the pinned dependency.
                     can_send_media_messages=False,
                     can_send_polls=False,
                     can_send_other_messages=False,
@@ -628,7 +643,20 @@ def build_dispatcher(bot):
             safe_log_action(message.chat.id, get_moderation_actor_id(message), target.id,
                        "mute", "duration_seconds={}".format(seconds))
             await message.reply("{} به مدت {} بی‌صدا شد.".format(target.full_name, duration_text))
+        except sqlite3.Error:
+            if snapshot_saved:
+                try:
+                    delete_mute_permissions(message.chat.id, target.id)
+                except sqlite3.Error:
+                    logger.exception("Could not roll back mute snapshot for chat %s user %s", message.chat.id, target.id)
+            logger.exception("Could not save mute permission snapshot in chat %s", message.chat.id)
+            await message.reply("ثبت امن وضعیت دسترسی کاربر انجام نشد؛ سکوت اعمال نشد.")
         except (BadRequest, TelegramAPIError) as exc:
+            if snapshot_saved:
+                try:
+                    delete_mute_permissions(message.chat.id, target.id)
+                except sqlite3.Error:
+                    logger.exception("Could not remove failed mute snapshot for chat %s user %s", message.chat.id, target.id)
             logger.info("Mute failed in chat %s for user %s: %s", message.chat.id, target.id, exc)
             await message.reply("عملیات سکوت انجام نشد. دسترسی Restrict members ربات و وضعیت عضو را بررسی کن.")
 
@@ -636,11 +664,12 @@ def build_dispatcher(bot):
     async def unmute_user(message: types.Message):
         if not await require_admin(message):
             return
-        if (not message.reply_to_message or message.reply_to_message.sender_chat
-                or not message.reply_to_message.from_user):
+        reply = message.reply_to_message
+        if (not reply or getattr(reply, "sender_chat", None)
+                or not getattr(reply, "from_user", None)):
             await message.reply("برای رفع سکوت، روی پیام عضو ریپلای کن و /unmute بفرست.")
             return
-        target = message.reply_to_message.from_user
+        target = reply.from_user
         if is_protected_moderation_target(target, get_moderation_actor_id(message)):
             await message.reply("برای این کاربر نمی‌توان رفع سکوت انجام داد.")
             return
@@ -652,21 +681,28 @@ def build_dispatcher(bot):
             if not is_active_group_member(target_member):
                 await message.reply("این کاربر عضو فعال گروه نیست؛ رفع سکوت انجام نشد.")
                 return
-            chat = await message.bot.get_chat(message.chat.id)
-            restored_permissions = build_unmute_permissions(chat.permissions)
+            restored_permissions = get_mute_permissions(message.chat.id, target.id)
             if restored_permissions is None:
                 await message.reply(
-                    "تلگرام مجوزهای پیش‌فرض گروه را برنگرداند؛ "
-                    "برای جلوگیری از دادن دسترسی اضافه، رفع سکوت انجام نشد."
+                    "برای این کاربر سابقه امنِ پیش از سکوت ثبت نشده است؛ "
+                    "برای جلوگیری از حذف محدودیت‌های دیگر، رفع سکوت خودکار انجام نشد."
                 )
                 return
+            try:
+                permissions = types.ChatPermissions(**restored_permissions)
+            except (TypeError, ValueError):
+                await message.reply("اطلاعات دسترسی ذخیره‌شده معتبر نیست؛ رفع سکوت انجام نشد.")
+                return
             await message.bot.restrict_chat_member(
-                message.chat.id, target.id,
-                permissions=types.ChatPermissions(**restored_permissions),
+                message.chat.id, target.id, permissions=permissions,
             )
+            delete_mute_permissions(message.chat.id, target.id)
             safe_log_action(message.chat.id, get_moderation_actor_id(message), target.id,
-                       "unmute", "restrictions_cleared")
-            await message.reply("محدودیت سکوت {} برداشته شد.".format(target.full_name))
+                       "unmute", "restored_pre_mute_permissions")
+            await message.reply("محدودیت سکوت {} برداشته شد و دسترسی‌های قبلی او بازگردانده شد.".format(target.full_name))
+        except sqlite3.Error:
+            logger.exception("Could not read or clear mute snapshot in chat %s for user %s", message.chat.id, target.id)
+            await message.reply("بازیابی امن دسترسی‌ها به‌دلیل خطای پایگاه‌داده انجام نشد.")
         except (BadRequest, TelegramAPIError) as exc:
             logger.info("Unmute failed in chat %s for user %s: %s", message.chat.id, target.id, exc)
             await message.reply("رفع سکوت انجام نشد. دسترسی Restrict members ربات و وضعیت عضو را بررسی کن.")
