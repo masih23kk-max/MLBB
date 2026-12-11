@@ -157,13 +157,13 @@ class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
     async def test_call_removed_update_invalidates_observed_state_and_schedules_retry(self):
         self.states = [state()]
         await self.controller.reconcile_once()
-        self.assertTrue(self.controller.handle_chat_update(-1001))
+        self.assertTrue(await self.controller.handle_chat_update(-1001))
         self.assertNotIn(-1001, self.controller._observed)
         self.assertNotIn(-1001, self.controller._observed_volume)
         self.assertGreater(self.controller._retry_after[-1001], time.monotonic())
 
     async def test_call_removed_update_for_unauthorized_group_is_ignored(self):
-        self.assertFalse(self.controller.handle_chat_update(-1002))
+        self.assertFalse(await self.controller.handle_chat_update(-1002))
         self.assertNotIn(-1002, self.controller._retry_after)
 
     async def test_reconcile_respects_call_recovery_backoff_then_retries(self):
@@ -211,6 +211,38 @@ class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
         self.controller.advance_func.assert_called_once_with(-1001, 1)
         self.calls.play.assert_awaited_with(-1001, "https://example.test/new.mp3")
 
+
+    async def test_duplicate_stream_end_events_advance_only_once(self):
+        self.states = [state()]
+        await self.controller.reconcile_once()
+        self.controller._started_at[-1001] = time.monotonic() - 2
+        next_state = state(item_id=2, source="https://example.test/next.mp3")
+        def advance(chat_id, expected_item_id):
+            self.assertEqual((chat_id, expected_item_id), (-1001, 1))
+            self.states = [next_state]
+            return {"id": 2}
+        self.controller.advance_func = Mock(side_effect=advance)
+
+        results = await __import__("asyncio").gather(
+            self.controller.handle_stream_end(-1001),
+            self.controller.handle_stream_end(-1001),
+        )
+
+        self.assertEqual(sum(result is not False for result in results), 1)
+        self.controller.advance_func.assert_called_once_with(-1001, 1)
+        self.assertEqual(self.controller._observed[-1001], ("playing", 2))
+        self.assertEqual(self.calls.play.await_count, 2)
+
+    async def test_concurrent_reconciliation_does_not_start_same_stream_twice(self):
+        import asyncio
+        self.states = [state()]
+        await asyncio.gather(
+            self.controller.reconcile_once(),
+            self.controller.reconcile_once(),
+        )
+        self.calls.play.assert_awaited_once_with(
+            -1001, "https://example.test/a.mp3"
+        )
 
     async def test_reconcile_ignores_state_for_another_group(self):
         self.states = [dict(state(), chat_id=-1002)]
