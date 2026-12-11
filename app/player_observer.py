@@ -8,16 +8,73 @@ import time
 
 
 class ObserverFrameMonitor:
-    """Count incoming audio frames received by an independent group-call client."""
+    """Count incoming audio frames and optionally correlate them to one user."""
 
-    def __init__(self, chat_id, clock=None):
+    def __init__(self, chat_id, player_user_id=None, clock=None):
         if isinstance(chat_id, bool) or not isinstance(chat_id, int):
             raise ValueError("chat_id must be an integer")
+        if player_user_id is not None and (
+            isinstance(player_user_id, bool)
+            or not isinstance(player_user_id, int)
+        ):
+            raise ValueError("player_user_id must be an integer")
         self.chat_id = chat_id
+        self.player_user_id = player_user_id
         self._clock = clock or time.monotonic
         self.frame_count = 0
+        self.player_frame_count = 0
+        self.unmatched_frame_count = 0
         self.last_frame_at = None
+        self.last_player_frame_at = None
         self.ssrcs = set()
+        self._ssrc_to_user = {}
+        self._user_to_ssrc = {}
+
+    def set_participants(self, participants):
+        """Seed audio SSRC ownership from public GroupCallParticipant records."""
+        for participant in participants or []:
+            self.update_participant(participant, joined=True)
+
+    def update_participant(self, participant, joined=True):
+        """Update the public participant.source (audio SSRC) ownership map."""
+        user_id = getattr(participant, "user_id", None)
+        source = getattr(participant, "source", None)
+        if not isinstance(user_id, int) or isinstance(user_id, bool):
+            return False
+
+        old_source = self._user_to_ssrc.pop(user_id, None)
+        if old_source is not None:
+            self._ssrc_to_user.pop(old_source, None)
+
+        if not joined or not isinstance(source, int) or isinstance(source, bool) or source <= 0:
+            return True
+
+        previous_user = self._ssrc_to_user.get(source)
+        if previous_user is not None:
+            self._user_to_ssrc.pop(previous_user, None)
+        self._ssrc_to_user[source] = user_id
+        self._user_to_ssrc[user_id] = source
+        return True
+
+    def handle_participant_update(self, _engine, update):
+        """Consume JOINED/UPDATED/LEFT/KICKED participant notifications."""
+        if getattr(update, "chat_id", None) != self.chat_id:
+            return False
+        participant = getattr(update, "participant", None)
+        action = getattr(update, "action", None)
+        if participant is None or action is None:
+            return False
+        try:
+            from pytgcalls.types import GroupCallParticipant
+            removed = bool(
+                action & (
+                    GroupCallParticipant.Action.LEFT
+                    | GroupCallParticipant.Action.KICKED
+                )
+            )
+        except (ImportError, AttributeError, TypeError):
+            removed = False
+        return self.update_participant(participant, joined=not removed)
 
     def handle_update(self, _engine, update):
         """Consume an incoming audio update without retaining its payload."""
@@ -27,33 +84,71 @@ class ObserverFrameMonitor:
         if not frames:
             return False
         now = self._clock()
+        accepted = 0
         for frame in frames:
             ssrc = getattr(frame, "ssrc", None)
-            if ssrc is not None:
-                self.ssrcs.add(ssrc)
-        self.frame_count += len(frames)
-        self.last_frame_at = now
-        return True
+            if ssrc is None:
+                self.unmatched_frame_count += 1
+                continue
+            self.ssrcs.add(ssrc)
+            user_id = self._ssrc_to_user.get(ssrc)
+            if self.player_user_id is None:
+                accepted += 1
+            elif user_id == self.player_user_id:
+                accepted += 1
+                self.player_frame_count += 1
+                self.last_player_frame_at = now
+            elif user_id is None:
+                self.unmatched_frame_count += 1
+        self.frame_count += accepted
+        if accepted:
+            self.last_frame_at = now
+        return accepted > 0
 
     def snapshot(self, now=None):
-        """Return metadata-only receive health; no frames is never called healthy."""
+        """Return metadata-only receive health, including sender correlation."""
         now = self._clock() if now is None else now
         age = None if self.last_frame_at is None else max(
             0.0, now - self.last_frame_at
         )
+        player_age = (
+            None
+            if self.last_player_frame_at is None
+            else max(0.0, now - self.last_player_frame_at)
+        )
         return {
             "chat_id": self.chat_id,
+            "player_user_id": self.player_user_id,
             "frame_count": self.frame_count,
+            "player_frame_count": self.player_frame_count,
+            "unmatched_frame_count": self.unmatched_frame_count,
             "last_frame_age_seconds": age,
+            "last_player_frame_age_seconds": player_age,
             "ssrcs": sorted(self.ssrcs),
+            "player_ssrc": self._user_to_ssrc.get(self.player_user_id),
             "receiving": self.frame_count > 0 and age is not None,
+            "player_receiving": (
+                self.player_user_id is not None
+                and self.player_frame_count > 0
+                and player_age is not None
+            ),
         }
 
 
 def register_observer_frame_handler(calls, monitor):
-    """Register an incoming microphone-frame callback on an observer client."""
+    """Register incoming audio and participant-source callbacks."""
     try:
         from pytgcalls import filters
+    except ImportError as exc:
+        raise RuntimeError(
+            "Observer mode requires the optional PyTgCalls runtime"
+        ) from exc
+
+    @calls.on_update(filters.call_participant())
+    async def on_participant_update(_engine, update):
+        monitor.handle_participant_update(_engine, update)
+
+    try:
         from pytgcalls.types import Device, Direction
     except ImportError as exc:
         raise RuntimeError(
@@ -66,25 +161,28 @@ def register_observer_frame_handler(calls, monitor):
     async def on_incoming_audio(_engine, update):
         monitor.handle_update(_engine, update)
 
-    return on_incoming_audio
+    return on_incoming_audio, on_participant_update
 
 
-async def start_audio_observation(calls, chat_id):
-    """Join/record the test call and return a monitor for incoming audio frames.
+async def start_audio_observation(
+    calls, chat_id, player_user_id=None
+):
+    """Join/record a test call and correlate incoming audio to PLAYER's user ID.
 
     Use a dedicated test group and a separate authorized Telegram account.
-    This does not identify the sender by itself: correlate SSRCs against a
-    controlled one-participant test call before using the result as acceptance.
+    The public GroupCallParticipant.source field is the participant's audio
+    SSRC; incoming Frame.ssrc values are correlated against it. Participant
+    events keep this map current after joins, source changes, and departures.
     """
-    if isinstance(chat_id, bool) or not isinstance(chat_id, int):
-        raise ValueError("chat_id must be an integer")
+    monitor = ObserverFrameMonitor(chat_id, player_user_id=player_user_id)
     try:
         from pytgcalls.types import RecordStream
     except ImportError as exc:
         raise RuntimeError(
             "Observer mode requires the optional PyTgCalls runtime"
         ) from exc
-    monitor = ObserverFrameMonitor(chat_id)
     register_observer_frame_handler(calls, monitor)
     await calls.record(chat_id, RecordStream(audio=True))
+    participants = await calls.get_participants(chat_id)
+    monitor.set_participants(participants)
     return monitor
