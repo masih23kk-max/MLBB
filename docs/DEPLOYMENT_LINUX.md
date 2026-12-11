@@ -139,9 +139,11 @@ live under `/var/lib/mlbb`, a systemd-managed state directory with mode 0700.
   complete network sandbox.
 - Configure log retention and disk-space alerts. Do not log bot tokens,
   API hashes, session contents, or audio payloads.
-- These units are templates, not proof of deployment readiness. The v3 entry
-  points currently have isolated router and mocked lifecycle tests; they are
-  not yet the production launchers. After the parity gate, VPS acceptance still
-  needs controlled tests for group onboarding, moderation permissions, queue
-  commands, audio/video playback, pause/resume/skip, call closure, Telegram
-  reconnect, process restart, database persistence, and backup restoration.
+- These units are prepared launch configurations, not proof of deployment
+  readiness. The v3 entry points are the launchers referenced by systemd, but
+  their current automated coverage consists of isolated router and mocked
+  lifecycle tests. They must not be enabled until migration parity and VPS
+  acceptance pass. VPS acceptance still needs controlled tests for group
+  onboarding, moderation permissions, queue commands, audio/video playback,
+  pause/resume/skip, call closure, Telegram reconnect, process restart,
+  database persistence, and backup restoration.
