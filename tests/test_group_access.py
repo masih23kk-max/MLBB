@@ -125,6 +125,11 @@ class AllowedGroupTests(unittest.TestCase):
             from_user=types.User(id=55, is_bot=False, first_name="Member"),
         )
         update = types.Update(update_id=1, message=message)
+        # Aiogram 2 may re-parse nested Telegram objects while constructing
+        # Update; restore the required sender on the parsed message fixture.
+        update.message.from_user = types.User(
+            id=55, is_bot=False, first_name="Member"
+        )
         handler_called = []
 
         async def handler(_message):
