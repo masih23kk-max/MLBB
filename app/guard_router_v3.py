@@ -329,56 +329,6 @@ def create_guard_router():
     router = Router(name="mlbb_guard")
 
 
-    @router.message(F.new_chat_members)
-    async def new_members(message: Message):
-        if (
-            getattr(message.chat, "type", None) not in ("group", "supergroup")
-            or not is_allowed_group(message.chat.id)
-        ):
-            return
-        try:
-            ensure_group(message.chat.id, message.chat.title)
-            if get_setting(message.chat.id, "welcome_enabled", "1") == "1":
-                for member in message.new_chat_members or []:
-                    if not getattr(member, "is_bot", False):
-                        await message.answer(
-                            "خوش اومدی {}! 🌱".format(
-                                getattr(member, "full_name", "دوست عزیز")
-                            )
-                        )
-        except sqlite3.Error:
-            logger.exception(
-                "Could not process welcome event for chat %s", message.chat.id
-            )
-
-    @router.my_chat_member()
-    async def bot_membership_changed(update: ChatMemberUpdated):
-        chat = update.chat
-        if (
-            getattr(chat, "type", None) not in ("group", "supergroup")
-            or not is_allowed_group(chat.id)
-        ):
-            return
-        try:
-            status = getattr(update.new_chat_member, "status", None)
-            if status in ("member", "administrator"):
-                ensure_group(chat.id, chat.title)
-                logger.info(
-                    "MLBB GUARD is active in its authorized group %s", chat.id
-                )
-            elif status in ("left", "kicked"):
-                # Preserve settings and moderation history for a later re-add.
-                logger.warning(
-                    "MLBB GUARD was removed from authorized group %s; "
-                    "stored settings and history were retained",
-                    chat.id,
-                )
-        except sqlite3.Error:
-            logger.exception(
-                "Could not initialize group after bot membership update in chat %s",
-                chat.id,
-            )
-
     @router.message(Command("start", "help"))
     async def start_help(message: Message):
         await message.answer(GUARD_HELP_TEXT)
