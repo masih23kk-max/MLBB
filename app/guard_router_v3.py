@@ -1385,4 +1385,59 @@ def create_guard_router():
                 )
 
 
+
+    @router.message(F.new_chat_members)
+    async def welcome_new_members(message: Message):
+        chat = getattr(message, "chat", None)
+        if (
+            chat is None
+            or getattr(chat, "type", None) not in ("group", "supergroup")
+            or not is_allowed_group(getattr(chat, "id", None))
+        ):
+            return
+        try:
+            ensure_group(chat.id, chat.title)
+            if get_setting(chat.id, "welcome_enabled", "1") != "1":
+                return
+            for member in getattr(message, "new_chat_members", []) or []:
+                if not bool(getattr(member, "is_bot", False)):
+                    await message.answer(
+                        "خوش اومدی {}! 🌱".format(
+                            getattr(member, "full_name", str(getattr(member, "id", "")))
+                        )
+                    )
+        except sqlite3.Error:
+            logger.exception(
+                "Could not process welcome event for chat %s", chat.id
+            )
+
+    @router.my_chat_member()
+    async def bot_membership_changed(update: ChatMemberUpdated):
+        chat = getattr(update, "chat", None)
+        if (
+            chat is None
+            or getattr(chat, "type", None) not in ("group", "supergroup")
+            or not is_allowed_group(getattr(chat, "id", None))
+        ):
+            return
+        new_member = getattr(update, "new_chat_member", None)
+        status = getattr(new_member, "status", None)
+        try:
+            if status in ("member", "administrator"):
+                ensure_group(chat.id, chat.title)
+                logger.info(
+                    "MLBB GUARD is active in its authorized group %s", chat.id
+                )
+            elif status in ("left", "kicked"):
+                logger.warning(
+                    "MLBB GUARD was removed from its authorized group %s; "
+                    "stored settings and history were retained",
+                    chat.id,
+                )
+        except sqlite3.Error:
+            logger.exception(
+                "Could not initialize group after bot membership update in chat %s",
+                chat.id,
+            )
+
     return router
