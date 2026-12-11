@@ -18,6 +18,30 @@ DEFAULT_SETTINGS = {
     "forwardlock_enabled": "0",
 }
 
+_MUTE_PERMISSION_KEYS = frozenset((
+    "can_send_messages",
+    "can_send_polls",
+    "can_send_other_messages",
+    "can_add_web_page_previews",
+    "can_send_audios",
+    "can_send_documents",
+    "can_send_photos",
+    "can_send_videos",
+    "can_send_video_notes",
+    "can_send_voice_notes",
+    "can_send_media_messages",
+))
+
+
+def _valid_mute_permissions(value):
+    """Accept only known Telegram permission fields with actual bool values."""
+    return (
+        isinstance(value, dict)
+        and bool(value)
+        and set(value).issubset(_MUTE_PERMISSION_KEYS)
+        and all(type(permission) is bool for permission in value.values())
+    )
+
 
 def ensure_group(chat_id, title):
     with get_connection() as connection:
@@ -233,8 +257,8 @@ def get_group_stats(chat_id):
 
 def save_mute_permissions(chat_id, user_id, permissions):
     """Persist the exact pre-mute permission snapshot for one group member."""
-    if not isinstance(permissions, dict) or not permissions:
-        raise ValueError("permissions snapshot must be a non-empty dictionary")
+    if not _valid_mute_permissions(permissions):
+        raise ValueError("permissions snapshot must contain known boolean Telegram permissions")
     payload = json.dumps(permissions, sort_keys=True, separators=(",", ":"))
     with get_connection() as connection:
         connection.execute(
@@ -259,7 +283,7 @@ def get_mute_permissions(chat_id, user_id):
         value = json.loads(row["permissions_json"])
     except (TypeError, ValueError):
         return None
-    return value if isinstance(value, dict) and value else None
+    return value if _valid_mute_permissions(value) else None
 
 
 def delete_mute_permissions(chat_id, user_id):
