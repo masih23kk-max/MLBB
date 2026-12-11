@@ -23,8 +23,16 @@ logger = logging.getLogger(__name__)
 async def is_group_admin(message):
     if (not message.chat
             or not is_allowed_group(message.chat.id)
-            or message.chat.type not in ("group", "supergroup")
-            or not message.from_user):
+            or message.chat.type not in ("group", "supergroup")):
+        return False
+
+    # Match GUARD's Telegram identity handling: an anonymous group admin
+    # speaks as the group itself; a channel posting into the group is not an
+    # administrator and must not inherit privileges from a compatibility user.
+    sender_chat = getattr(message, "sender_chat", None)
+    if sender_chat:
+        return sender_chat.id == message.chat.id
+    if not getattr(message, "from_user", None):
         return False
     try:
         member = await message.bot.get_chat_member(
@@ -76,6 +84,12 @@ def build_dispatcher(bot):
             return
         if message.chat.type not in ("group", "supergroup"):
             await message.reply("افزودن به صف فقط داخل گروه امکان‌پذیر است.")
+            return
+        if not getattr(message, "from_user", None) or getattr(message, "sender_chat", None):
+            await message.reply(
+                "برای ثبت درخواست در صف، از حساب شخصی تلگرام پیام بفرست؛ "
+                "درخواست‌های ناشناس یا ارسالی از طرف کانال قابل انتساب نیستند."
+            )
             return
         args = (message.get_args() or "").strip().split(maxsplit=2)
         if len(args) != 3:
@@ -131,8 +145,13 @@ def build_dispatcher(bot):
     async def remove_from_queue(message: types.Message):
         if not message.chat or not is_allowed_group(message.chat.id):
             return
-        if message.chat.type not in ("group", "supergroup") or not message.from_user:
-            await message.reply("این دستور فقط داخل گروه قابل استفاده است.")
+        if (message.chat.type not in ("group", "supergroup")
+                or not getattr(message, "from_user", None)
+                or getattr(message, "sender_chat", None)):
+            await message.reply(
+                "برای حذف درخواست از صف، از حساب شخصی تلگرام استفاده کن؛ "
+                "هویت فرستنده ناشناس یا کانالی قابل تأیید نیست."
+            )
             return
         raw_id = (message.get_args() or "").strip()
         try:
