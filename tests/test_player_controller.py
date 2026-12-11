@@ -402,5 +402,91 @@ class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.controller._observed, {})
 
 
+
+    async def test_registration_handles_closed_voice_chat_and_self_participant_exit(self):
+        import sys
+        import types
+        from enum import IntFlag
+        from types import SimpleNamespace
+
+        class ChatStatus(IntFlag):
+            KICKED = 1
+            LEFT_GROUP = 2
+            CLOSED_VOICE_CHAT = 4
+
+        class ParticipantAction(IntFlag):
+            LEFT = 1
+            KICKED = 2
+
+        class ChatUpdate:
+            Status = ChatStatus
+
+        class GroupCallParticipant:
+            Action = ParticipantAction
+
+        filters = SimpleNamespace(
+            stream_end=lambda: "stream_end",
+            chat_update=lambda flags: ("chat_update", flags),
+            call_participant=lambda flags: ("call_participant", flags),
+        )
+        pytgcalls_module = types.ModuleType("pytgcalls")
+        pytgcalls_module.filters = filters
+        types_module = types.ModuleType("pytgcalls.types")
+        types_module.ChatUpdate = ChatUpdate
+        types_module.GroupCallParticipant = GroupCallParticipant
+
+        handlers = {}
+
+        def on_update(filter_value):
+            def register(handler):
+                handlers[filter_value] = handler
+                return handler
+            return register
+
+        calls = Mock()
+        calls.on_update = on_update
+        calls.mtproto_client = Mock()
+        calls.mtproto_client.get_me = AsyncMock(
+            return_value=SimpleNamespace(id=777)
+        )
+        controller = Mock()
+        controller.handle_chat_update = AsyncMock()
+
+        with patch.dict(sys.modules, {
+            "pytgcalls": pytgcalls_module,
+            "pytgcalls.types": types_module,
+        }):
+            from app.player_controller import register_stream_end_handler
+            register_stream_end_handler(calls, controller)
+
+        expected_chat_flags = (
+            ChatStatus.KICKED | ChatStatus.LEFT_GROUP
+            | ChatStatus.CLOSED_VOICE_CHAT
+        )
+        chat_handler = handlers[("chat_update", expected_chat_flags)]
+        await chat_handler(calls, SimpleNamespace(chat_id=-1001))
+        controller.handle_chat_update.assert_awaited_once_with(-1001)
+
+        participant_flags = ParticipantAction.LEFT | ParticipantAction.KICKED
+        participant_handler = handlers[("call_participant", participant_flags)]
+        controller.handle_chat_update.reset_mock()
+
+        await participant_handler(
+            calls,
+            SimpleNamespace(
+                chat_id=-1001, participant=SimpleNamespace(user_id=888)
+            ),
+        )
+        controller.handle_chat_update.assert_not_awaited()
+
+        await participant_handler(
+            calls,
+            SimpleNamespace(
+                chat_id=-1001, participant=SimpleNamespace(user_id=777)
+            ),
+        )
+        controller.handle_chat_update.assert_awaited_once_with(-1001)
+        calls.mtproto_client.get_me.assert_awaited_once_with()
+
 if __name__ == "__main__":
     unittest.main()
