@@ -78,6 +78,36 @@ Consequently, the current service can recover desired playback state after a
 Telethon transport reconnect, but it cannot reliably detect every case where
 the native media engine silently stops while Telethon remains connected.
 
+## Running the observer acceptance harness
+
+The repository includes `scripts/player_observer.py` for a separate Telegram
+account. Install the optional PLAYER runtime on Python 3.10+ with
+`pip install -r requirements-player.txt`. Configure these values in the local
+`.env` file on the observer host only:
+
+- `OBSERVER_API_ID`
+- `OBSERVER_API_HASH`
+- `OBSERVER_SESSION_PATH` (optional; defaults to `data/mlbb_observer`)
+
+The observer session must belong to a separate account authorized to join the
+dedicated test group's voice chat. Keep it outside source control and never
+reuse PLAYER's session. Start the observer with the group's negative Telegram
+chat ID and PLAYER account's numeric Telegram user ID:
+
+```bash
+python scripts/player_observer.py --chat-id -1001234567890 --player-user-id 123456789
+```
+
+Optional `--interval` (default 2 seconds) controls status output frequency;
+`--stale-after` (default 5 seconds) controls how old the latest correlated
+PLAYER frame may be before `player_receiving` becomes false. The script prints
+JSON metadata only and exits on Ctrl+C, attempting to leave the observer call
+before disconnecting. It does not restart PLAYER or alter its session. Run
+PLAYER first, start a test stream, then start the observer. Use a dedicated
+group with no other active speakers for the first acceptance test; after that,
+verify that other participants' frames are excluded from PLAYER's counter.
+No live Telegram run has been performed by CI.
+
 ## Recovery policy
 
 1. **Transient Telegram transport reconnect:** keep the current best-effort
