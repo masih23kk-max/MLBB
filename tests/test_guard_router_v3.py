@@ -1208,6 +1208,57 @@ class GuardRouterV3Tests(unittest.TestCase):
         record.assert_called_once_with(-100123, 55, "[media:photo-stable]")
         message.delete.assert_awaited_once()
 
+    def test_target_moderation_lock_serializes_same_member_and_cleans_entry(self):
+        async def exercise():
+            active = 0
+            max_active = 0
+            entered = asyncio.Event()
+            release = asyncio.Event()
+
+            async def handler(message):
+                nonlocal active, max_active
+                active += 1
+                max_active = max(max_active, active)
+                if active == 1:
+                    entered.set()
+                    await release.wait()
+                active -= 1
+
+            wrapped = self.module.serialize_target_moderation(handler)
+            messages = []
+            for _ in range(2):
+                message = self.make_message()
+                message.reply_to_message = SimpleNamespace(
+                    sender_chat=None,
+                    from_user=SimpleNamespace(id=88),
+                )
+                messages.append(message)
+            first = asyncio.create_task(wrapped(messages[0]))
+            await entered.wait()
+            second = asyncio.create_task(wrapped(messages[1]))
+            await asyncio.sleep(0)
+            release.set()
+            await asyncio.gather(first, second)
+            return max_active
+
+        max_active = asyncio.run(exercise())
+        self.assertEqual(max_active, 1)
+        self.assertEqual(self.module._moderation_target_locks, {})
+
+    def test_target_moderation_lock_cleans_entry_after_handler_error(self):
+        async def failing_handler(message):
+            raise RuntimeError("moderation failed")
+
+        wrapped = self.module.serialize_target_moderation(failing_handler)
+        message = self.make_message()
+        message.reply_to_message = SimpleNamespace(
+            sender_chat=None,
+            from_user=SimpleNamespace(id=88),
+        )
+        with self.assertRaisesRegex(RuntimeError, "moderation failed"):
+            asyncio.run(wrapped(message))
+        self.assertEqual(self.module._moderation_target_locks, {})
+
 
 if __name__ == "__main__":
     unittest.main()
