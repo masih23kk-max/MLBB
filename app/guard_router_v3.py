@@ -1222,4 +1222,163 @@ def create_guard_router():
 
 
 
+
+    @router.message(Command("unmute"))
+    @serialize_target_moderation
+    async def unmute_user(message: Message):
+        if not await require_admin(message):
+            return
+        target = _reply_target(message, "unmute")
+        if target is None:
+            await message.answer("برای رفع سکوت، روی پیام عضو ریپلای کن و /unmute بفرست.")
+            return
+        actor_id = _moderation_actor_id(message)
+        if _is_protected_moderation_target(target, actor_id):
+            await message.answer("برای این کاربر نمی‌توان رفع سکوت انجام داد.")
+            return
+
+        permissions_restored = False
+        unmute_request_attempted = False
+        restored_permissions = None
+        try:
+            target_member = await message.bot.get_chat_member(
+                message.chat.id, target.id
+            )
+            if _is_protected_moderation_target(target, actor_id, target_member):
+                await message.answer("این کاربر مدیر گروه است و محدودیت سکوت ندارد.")
+                return
+
+            if getattr(target_member, "status", None) == "member":
+                stale_removed = delete_mute_permissions(message.chat.id, target.id)
+                if stale_removed:
+                    audit_saved = _safe_log_action(
+                        message.chat.id, actor_id, target.id,
+                        "mute_snapshot_expired_cleanup",
+                        "member_no_longer_restricted",
+                    )
+                    await reply_moderation_completion(
+                        message,
+                        "این کاربر دیگر محدودیت سکوت ندارد؛ سابقه قبلی پاک شد و دسترسی‌هایش تغییر نکرد.",
+                        audit_saved,
+                    )
+                else:
+                    await message.answer("این کاربر در حال حاضر محدودیت سکوت ندارد.")
+                return
+
+            if not (
+                getattr(target_member, "status", None) == "restricted"
+                and bool(getattr(target_member, "is_member", False))
+            ):
+                await message.answer(
+                    "این کاربر عضو فعالِ دارای محدودیت گروه نیست؛ رفع سکوت انجام نشد."
+                )
+                return
+
+            restored_permissions = get_mute_permissions(message.chat.id, target.id)
+            if restored_permissions is None:
+                await message.answer(
+                    "برای این کاربر سابقه امنِ پیش از سکوت ثبت نشده است؛ برای جلوگیری از حذف محدودیت‌های دیگر، رفع سکوت خودکار انجام نشد."
+                )
+                return
+            try:
+                permissions = ChatPermissions(**restored_permissions)
+            except (TypeError, ValueError):
+                await message.answer(
+                    "اطلاعات دسترسی ذخیره‌شده معتبر نیست؛ رفع سکوت انجام نشد."
+                )
+                return
+
+            unmute_request_attempted = True
+            await message.bot.restrict_chat_member(
+                message.chat.id, target.id, permissions=permissions
+            )
+            permissions_restored = True
+            delete_mute_permissions(message.chat.id, target.id)
+            audit_saved = _safe_log_action(
+                message.chat.id, actor_id, target.id, "unmute",
+                "restored_pre_mute_permissions",
+            )
+            await reply_moderation_completion(
+                message,
+                "محدودیت سکوت {} برداشته شد و دسترسی‌های قبلی او بازگردانده شد.".format(
+                    getattr(target, "full_name", str(target.id))
+                ),
+                audit_saved,
+            )
+        except sqlite3.Error:
+            logger.exception(
+                "Could not read or clear mute snapshot in chat %s for user %s",
+                message.chat.id, target.id,
+            )
+            if permissions_restored:
+                await reply_moderation_completion(
+                    message,
+                    "دسترسی‌های قبلی کاربر بازگردانده شد.",
+                    warning_text="پاک‌سازی سابقه ذخیره‌شده در پایگاه‌داده ناموفق بود؛ سابقه باید بعداً پاک شود.",
+                )
+            else:
+                await message.answer(
+                    "بازیابی امن دسترسی‌ها به‌دلیل خطای پایگاه‌داده انجام نشد."
+                )
+        except BadRequest as exc:
+            logger.info(
+                "Unmute request rejected in chat %s for user %s: %s",
+                message.chat.id, target.id, exc,
+            )
+            if not permissions_restored:
+                await message.answer(
+                    "تلگرام درخواست رفع سکوت را رد کرد؛ دسترسی Restrict members ربات و وضعیت عضو را بررسی کن."
+                )
+        except TelegramAPIError as exc:
+            if permissions_restored:
+                logger.warning(
+                    "Unmute succeeded in chat %s for user %s but follow-up failed: %s",
+                    message.chat.id, target.id, exc,
+                )
+                return
+            if not unmute_request_attempted:
+                logger.warning(
+                    "Could not verify unmute preconditions in chat %s for user %s: %s",
+                    message.chat.id, target.id, exc,
+                )
+                await message.answer(
+                    "بررسی اولیه وضعیت عضو ناموفق بود؛ هیچ درخواست رفع سکوتی ارسال نشد."
+                )
+                return
+            confirmed = await verify_unmute_state(
+                message.bot, message.chat.id, target.id, restored_permissions
+            )
+            if confirmed is True:
+                try:
+                    delete_mute_permissions(message.chat.id, target.id)
+                except sqlite3.Error:
+                    logger.exception(
+                        "Unmute confirmed but snapshot cleanup failed in chat %s for user %s",
+                        message.chat.id, target.id,
+                    )
+                    await reply_moderation_completion(
+                        message,
+                        "رفع سکوت و بازگردانی دسترسی‌های قبلی تأیید شد.",
+                        warning_text="پاک‌سازی سابقه ذخیره‌شده ناموفق بود؛ دستور /unmute را بعداً دوباره اجرا کن.",
+                    )
+                    return
+                audit_saved = _safe_log_action(
+                    message.chat.id, actor_id, target.id, "unmute",
+                    "restored_pre_mute_permissions; confirmed_after_ambiguous_response",
+                )
+                await reply_moderation_completion(
+                    message,
+                    "پاسخ اولیه تلگرام قطعی نبود، اما بازگردانی دسترسی‌های قبلی با بررسی مجدد تأیید شد.",
+                    audit_saved,
+                )
+            elif confirmed is False:
+                await message.answer(
+                    "بررسی مجدد نشان می‌دهد دسترسی‌های قبلی هنوز کامل بازنگشته‌اند؛ سابقه امن حفظ شد و رفع سکوت کامل نشده است."
+                )
+            else:
+                await message.answer(
+                    "نتیجه رفع سکوت نامشخص است؛ سابقه دسترسی قبلی حفظ شده است. وضعیت عضو را بررسی کن و فعلاً دستور را تکرار نکن."
+                )
+
+
     return router
