@@ -155,6 +155,12 @@ async def run_service(client, calls, wait_fn=None, controller=None):
             if error is not None:
                 raise error
             raise RuntimeError("PLAYER controller stopped unexpectedly")
+        if (connection_task is not None and connection_task in done
+                and not wait_task.done()):
+            # Do not silently continue after losing the only reconnect monitor.
+            # The process supervisor can then restart the complete runtime.
+            await connection_task
+            raise RuntimeError("PLAYER Telethon connection monitor stopped unexpectedly")
         await wait_task
     finally:
         for task in (controller_task, wait_task, disconnect_task, connection_task):
