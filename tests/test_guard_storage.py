@@ -2,6 +2,7 @@
 import tempfile
 from contextlib import contextmanager
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from app import database
@@ -33,7 +34,7 @@ class GuardStorageTests(unittest.TestCase):
                         return connection.execute(sql, parameters)
                 yield ConnectionProxy()
 
-        with unittest.mock.patch.object(
+        with mock.patch.object(
             guard_storage, "get_connection", side_effect=tracking_connection
         ):
             guard_storage.ensure_group(100, "Stable title")
