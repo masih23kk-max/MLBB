@@ -189,6 +189,22 @@ def is_banned_group_member(member):
     return member.status == "kicked"
 
 
+async def verify_ban_state(bot, chat_id, user_id, expected_banned):
+    """Best-effort authoritative read after an ambiguous ban/unban API result.
+
+    Returns True/False when Telegram's member lookup succeeds, otherwise None.
+    """
+    try:
+        member = await bot.get_chat_member(chat_id, user_id)
+    except TelegramAPIError as exc:
+        logger.warning(
+            "Could not verify ban state in chat %s for user %s: %s",
+            chat_id, user_id, exc,
+        )
+        return None
+    return is_banned_group_member(member) is expected_banned
+
+
 def is_active_group_member(member):
     """Return whether a Telegram chat-member record represents a present member."""
     if member.status == "member":
@@ -796,9 +812,25 @@ def build_dispatcher(bot):
             safe_log_action(message.chat.id, get_moderation_actor_id(message), target.id,
                        "ban", "permanent")
             await message.reply("{} از گروه مسدود شد.".format(target.full_name))
-        except (BadRequest, TelegramAPIError) as exc:
-            logger.info("Ban failed in chat %s for user %s: %s", message.chat.id, target.id, exc)
-            await message.reply("مسدودسازی انجام نشد. دسترسی Restrict members ربات و وضعیت عضو را بررسی کن.")
+        except BadRequest as exc:
+            logger.info("Ban rejected in chat %s for user %s: %s", message.chat.id, target.id, exc)
+            await message.reply("تلگرام درخواست مسدودسازی را رد کرد؛ وضعیت عضو و دسترسی Restrict members را بررسی کن.")
+        except TelegramAPIError as exc:
+            # A timeout/server error may arrive after Telegram applied the ban.
+            confirmed = await verify_ban_state(
+                message.bot, message.chat.id, target.id, expected_banned=True
+            )
+            if confirmed is True:
+                safe_log_action(
+                    message.chat.id, get_moderation_actor_id(message), target.id,
+                    "ban", "permanent; confirmed_after_ambiguous_response",
+                )
+                await message.reply("پاسخ اولیه تلگرام قطع شد، اما مسدود بودن کاربر با بررسی مجدد تأیید شد.")
+            elif confirmed is False:
+                await message.reply("پس از خطای تلگرام، بررسی مجدد نشان داد کاربر مسدود نشده است؛ عملیات را دوباره بررسی کن.")
+            else:
+                logger.warning("Ban outcome remains unknown in chat %s for user %s: %s", message.chat.id, target.id, exc)
+                await message.reply("نتیجه مسدودسازی نامشخص است؛ وضعیت کاربر را در تلگرام دستی بررسی کن و فعلاً دستور را پشت‌سرهم تکرار نکن.")
 
     @dispatcher.message_handler(commands=["unban"])
     @serialize_target_moderation
@@ -827,9 +859,26 @@ def build_dispatcher(bot):
             safe_log_action(message.chat.id, get_moderation_actor_id(message), target.id,
                        "unban", "only_if_banned")
             await message.reply("مسدودی {} برداشته شد؛ کاربر می‌تواند دوباره با لینک دعوت وارد شود.".format(target.full_name))
-        except (BadRequest, TelegramAPIError) as exc:
-            logger.info("Unban failed in chat %s for user %s: %s", message.chat.id, target.id, exc)
-            await message.reply("رفع مسدودی انجام نشد. دسترسی Restrict members ربات و وضعیت عضو را بررسی کن.")
+        except BadRequest as exc:
+            logger.info("Unban rejected in chat %s for user %s: %s", message.chat.id, target.id, exc)
+            await message.reply("تلگرام درخواست رفع مسدودی را رد کرد؛ وضعیت عضو و دسترسی Restrict members را بررسی کن.")
+        except TelegramAPIError as exc:
+            # Confirm the postcondition instead of assuming a failed response
+            # means Telegram left the ban in place.
+            confirmed = await verify_ban_state(
+                message.bot, message.chat.id, target.id, expected_banned=False
+            )
+            if confirmed is True:
+                safe_log_action(
+                    message.chat.id, get_moderation_actor_id(message), target.id,
+                    "unban", "only_if_banned; confirmed_after_ambiguous_response",
+                )
+                await message.reply("پاسخ اولیه تلگرام قطع شد، اما رفع مسدودی با بررسی مجدد تأیید شد.")
+            elif confirmed is False:
+                await message.reply("بررسی مجدد نشان می‌دهد کاربر هنوز مسدود است؛ رفع مسدودی کامل نشده است.")
+            else:
+                logger.warning("Unban outcome remains unknown in chat %s for user %s: %s", message.chat.id, target.id, exc)
+                await message.reply("نتیجه رفع مسدودی نامشخص است؛ وضعیت کاربر را در تلگرام دستی بررسی کن و فعلاً دستور را پشت‌سرهم تکرار نکن.")
 
 
     @dispatcher.message_handler(commands=["addword", "delword", "words"])
