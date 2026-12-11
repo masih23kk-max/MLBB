@@ -795,8 +795,42 @@ def build_dispatcher(bot):
             if is_protected_moderation_target(target, get_moderation_actor_id(message), target_member):
                 await message.reply("این کاربر مدیر گروه است و محدودیت سکوت ندارد.")
                 return
-            if not is_active_group_member(target_member):
-                await message.reply("این کاربر عضو فعال گروه نیست؛ رفع سکوت انجام نشد.")
+            if getattr(target_member, "status", None) == "member":
+                # Telegram may expire a mute automatically. A leftover snapshot
+                # must never be applied to a member who is no longer restricted,
+                # because group defaults may have changed since that old mute.
+                try:
+                    stale_snapshot_removed = delete_mute_permissions(
+                        message.chat.id, target.id
+                    )
+                except sqlite3.Error:
+                    logger.exception(
+                        "Could not clean expired mute snapshot in chat %s for user %s",
+                        message.chat.id, target.id,
+                    )
+                    await message.reply(
+                        "این کاربر در حال حاضر محدودیت سکوت ندارد؛ "
+                        "اما پاک‌سازی سابقه قدیمی در پایگاه‌داده ناموفق بود."
+                    )
+                    return
+                if stale_snapshot_removed:
+                    audit_saved = safe_log_action(
+                        message.chat.id, get_moderation_actor_id(message), target.id,
+                        "mute_snapshot_expired_cleanup", "member_no_longer_restricted"
+                    )
+                    await reply_moderation_completion(
+                        message,
+                        "این کاربر دیگر محدودیت سکوت ندارد؛ سابقه سکوت قبلی پاک شد و دسترسی‌هایش تغییر نکرد.",
+                        audit_saved,
+                    )
+                else:
+                    await message.reply("این کاربر در حال حاضر محدودیت سکوت ندارد.")
+                return
+            if not (
+                getattr(target_member, "status", None) == "restricted"
+                and bool(getattr(target_member, "is_member", False))
+            ):
+                await message.reply("این کاربر عضو فعالِ دارای محدودیت گروه نیست؛ رفع سکوت انجام نشد.")
                 return
             restored_permissions = get_mute_permissions(message.chat.id, target.id)
             if restored_permissions is None:
