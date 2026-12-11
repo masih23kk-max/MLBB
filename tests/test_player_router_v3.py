@@ -226,7 +226,7 @@ class PlayerRouterV3Tests(unittest.TestCase):
             with patch.object(self.module.player_storage, "set_volume") as set_volume:
                 asyncio.run(self.handler("set_group_volume")(message))
             set_volume.assert_not_called()
-            self.assertIn("بین 0 تا 200", message.answer.await_args.args[0])
+            self.assertIn("بین 0 و 200", message.answer.await_args.args[0])
 
     def test_pause_resume_stop_commands_update_only_their_group(self):
         cases = (
