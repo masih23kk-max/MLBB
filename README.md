@@ -34,7 +34,7 @@ MLBB is a multi-group Telegram bot project with two independent bots sharing a c
 - Optional live-call service (Python 3.10+ only): `pip install -r requirements-player.txt`, set `PLAYER_API_ID` and `PLAYER_API_HASH` in `.env`, then run `python -m app.player_service`. Complete any first-time Telegram login prompt in the local terminal. Keep `data/mlbb_player.session` private; never share or commit it. On POSIX hosts the service protects existing Telethon session files and uses a restrictive `umask(077)` while creating new session files, then enforces mode `0600`.
 - The live-call service is separate from the queue bot process. Both processes must use the same `DATABASE_PATH`; keep the service running for queue commands to control real streams. End-to-end voice/video testing is still pending.
 
-Both bots use the shared SQLite database configured by `DATABASE_PATH`.
+Both bots use the shared SQLite database configured by `DATABASE_PATH`. On POSIX hosts the application creates the database file with mode `0600`, restricts existing database files to `0600`, and refuses a database path that resolves to a symlink or non-regular file. Keep the database and its parent directory accessible only to the dedicated MLBB service account; filesystem permissions do not replace host backups or disk encryption.
 
 ## GUARD commands
 
