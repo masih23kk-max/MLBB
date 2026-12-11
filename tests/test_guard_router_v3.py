@@ -1118,8 +1118,10 @@ class GuardRouterV3Tests(unittest.TestCase):
             self.module, "get_setting",
             side_effect=lambda chat_id, key, default="0": settings.get(key, default),
         ), patch.object(
+            self.module, "get_blocked_words", return_value=[]
+        ), patch.object(
             self.module, "contains_blocked_word", return_value="blocked"
-        ):
+        ), patch.object(self.module, "_safe_log_action"):
             asyncio.run(self.handler("moderate_text")(message))
         message.bot.get_chat_member.assert_not_awaited()
         message.delete.assert_awaited_once()
