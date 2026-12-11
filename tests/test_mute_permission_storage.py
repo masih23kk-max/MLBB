@@ -1,4 +1,5 @@
 """Tests for group-scoped mute permission snapshots."""
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -100,7 +101,7 @@ class MutePermissionStorageTests(unittest.TestCase):
             connection.execute(
                 "INSERT INTO user_mute_permissions "
                 "(chat_id, user_id, permissions_json) VALUES (?, ?, ?)",
-                (-1001, 77, __import__("json").dumps(dict(MODERN_PERMISSIONS, can_send_messages="true"))),
+                (-1001, 77, json.dumps(dict(MODERN_PERMISSIONS, can_send_messages="true"))),
             )
         self.assertIsNone(guard_storage.get_mute_permissions(-1001, 77))
 
