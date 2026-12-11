@@ -134,6 +134,35 @@ class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(RuntimeError, "status probe repeatedly failed"):
             await controller.run()
 
+    async def test_global_reconcile_failure_uses_exponential_backoff(self):
+        import asyncio
+
+        controller = self.controller
+        controller.reconcile_once = AsyncMock(
+            side_effect=[RuntimeError("database unavailable"), asyncio.CancelledError()]
+        )
+
+        with patch("app.player_controller.asyncio.sleep", new_callable=AsyncMock) as sleep:
+            with self.assertRaises(asyncio.CancelledError):
+                await controller.run()
+
+        sleep.assert_awaited_once_with(1.0)
+        self.assertEqual(controller._reconcile_failure_attempts, 1)
+
+    async def test_successful_reconciliation_resets_global_failure_backoff(self):
+        import asyncio
+
+        controller = self.controller
+        controller._reconcile_failure_attempts = 3
+        controller.reconcile_once = AsyncMock(side_effect=[None, asyncio.CancelledError()])
+
+        with patch("app.player_controller.asyncio.sleep", new_callable=AsyncMock) as sleep:
+            with self.assertRaises(asyncio.CancelledError):
+                await controller.run()
+
+        sleep.assert_awaited_once_with(controller.interval)
+        self.assertEqual(controller._reconcile_failure_attempts, 0)
+
     async def test_initial_playing_state_starts_stream(self):
         self.states = [state()]
         await self.controller.reconcile_once()
