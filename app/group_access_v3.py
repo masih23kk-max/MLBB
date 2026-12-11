@@ -7,17 +7,14 @@ Register AllowedGroupMiddleware as dispatcher.update.outer_middleware(...).
 import logging
 
 from app.config import ALLOWED_GROUP_ID, ALLOWED_GROUP_IDS
+from app.group_access_common import is_allowed_group as _is_allowed_group
 
 logger = logging.getLogger(__name__)
 
 
 def is_allowed_group(chat_id):
     """Return True only for an explicitly allowlisted Telegram group."""
-    if isinstance(chat_id, bool) or not isinstance(chat_id, int):
-        return False
-    return chat_id in ALLOWED_GROUP_IDS or (
-        ALLOWED_GROUP_ID is not None and chat_id == ALLOWED_GROUP_ID
-    )
+    return _is_allowed_group(chat_id, ALLOWED_GROUP_IDS, ALLOWED_GROUP_ID)
 
 
 def _get_group_source(event):
