@@ -78,12 +78,42 @@ def build_runtime(api_id, api_hash, session_path, telegram_client_cls=None,
     return client, calls
 
 
+async def _watch_telethon_connection(client, controller, interval=0.5):
+    """Observe transient Telethon reconnects without treating them as shutdowns.
+
+    Telethon's disconnected future signals terminal disconnection; this poll
+    complements it by noticing a connected -> disconnected -> connected cycle
+    while auto_reconnect is still running.
+    """
+    is_connected = getattr(client, "is_connected", None)
+    if not callable(is_connected):
+        return
+
+    was_connected = bool(is_connected())
+    while True:
+        await asyncio.sleep(interval)
+        connected = bool(is_connected())
+        if was_connected and not connected:
+            logger.warning("Telegram transport connection lost; waiting for auto-reconnect")
+        elif not was_connected and connected:
+            logger.info("Telegram transport reconnected; reconciling PLAYER desired state")
+            if controller is not None:
+                try:
+                    await controller.reconcile_once()
+                except Exception:
+                    # A transient reconciliation error must not disable the
+                    # connection monitor; the regular controller loop retries.
+                    logger.exception("PLAYER reconciliation after reconnect failed")
+        was_connected = connected
+
+
 async def run_service(client, calls, wait_fn=None, controller=None):
     """Start clients and the queue controller, then cleanly shut them down."""
     client_start_attempted = False
     controller_task = None
     wait_task = None
     disconnect_task = None
+    connection_task = None
     try:
         client_start_attempted = True
         await client.start()
@@ -101,6 +131,9 @@ async def run_service(client, calls, wait_fn=None, controller=None):
             disconnect_task = asyncio.create_task(watch_disconnect())
         await calls.start()
         logger.info("MLBB PLAYER live-call service started")
+        connection_task = asyncio.create_task(
+            _watch_telethon_connection(client, controller)
+        )
         if controller is not None:
             controller_task = asyncio.create_task(controller.run())
         wait_operation = wait_fn() if wait_fn is not None else asyncio.Event().wait()
@@ -110,6 +143,8 @@ async def run_service(client, calls, wait_fn=None, controller=None):
             watched_tasks.append(controller_task)
         if disconnect_task is not None:
             watched_tasks.append(disconnect_task)
+        if connection_task is not None:
+            watched_tasks.append(connection_task)
         done, _ = await asyncio.wait(
             watched_tasks, return_when=asyncio.FIRST_COMPLETED
         )
@@ -122,10 +157,10 @@ async def run_service(client, calls, wait_fn=None, controller=None):
             raise RuntimeError("PLAYER controller stopped unexpectedly")
         await wait_task
     finally:
-        for task in (controller_task, wait_task, disconnect_task):
+        for task in (controller_task, wait_task, disconnect_task, connection_task):
             if task is not None and not task.done():
                 task.cancel()
-        for task in (controller_task, wait_task, disconnect_task):
+        for task in (controller_task, wait_task, disconnect_task, connection_task):
             if task is not None:
                 try:
                     await task
