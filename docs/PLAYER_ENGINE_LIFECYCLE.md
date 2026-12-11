@@ -56,7 +56,7 @@ the source revision used for the pinned 3.0.1 release.
   when the incoming SSRC maps to the configured Telegram user ID. The monitor
   retains only counters, monotonic timestamps, and SSRC identifiers; it never
   retains or logs audio payloads. It ignores updates for other chats and
-  exposes metadata-only health snapshots. This is an acceptance-test building
+  exposes metadata-only health snapshots with a configurable five-second default freshness window; old frames stop counting as healthy. This is an acceptance-test building
   block, not a production watchdog: missed participant updates can leave the
   cache stale, observer credentials/process lifecycle are not managed, and no
   automatic restart is triggered. Use a dedicated test group with only PLAYER
