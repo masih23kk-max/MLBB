@@ -60,6 +60,10 @@ Both bots use the shared SQLite database configured by `DATABASE_PATH`. On POSIX
 
 Only group admins can use moderation commands. The bot must have Telegram's **Restrict members** permission for mute/unmute/ban/unban and **Delete messages** permission for deletion features. Bots, the acting moderator, the group owner, and group administrators are rejected as targets for warning, mute, ban, and unban actions. Successful moderation actions are recorded in the group moderation log. If audit logging fails after Telegram has already completed an action, the bot records the local database error and does not misreport the Telegram action as failed.
 
+## Linux deployment preparation
+
+The repository includes hardened systemd templates for the three separate runtime processes and a step-by-step VPS preparation guide in `docs/DEPLOYMENT_LINUX.md`. These templates are deployment starting points only; complete the documented firewall, backup/restore, and live Telegram acceptance checks before production use.
+
 ## Development
 
 Run tests with `python -m unittest discover -s tests -v`.
