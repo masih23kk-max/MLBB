@@ -88,10 +88,10 @@ MTProto/WebRTC engine remains a separate process in app/player_service.py.
 
 ## Latest CI validation
 
-Latest successful push run: **#1061**, head
-`e5f2abedc33d2180b9c634653944c78ceb910735`.
+Latest successful push run: **#1087**, head
+`e3f7eab61a07eecadebd13ccd9d3244808694fa8`.
 
-- Legacy regression suite: **524 tests passed, 126 version-gated skips** on
+- Legacy regression suite: **535 tests passed, 126 version-gated skips** on
   both Python 3.8 and Python 3.11. This includes six deployment-template
   regression tests and three automated command-parity/route-presence tests.
 - Isolated aiogram 3.34.0 / Python 3.11:
@@ -101,7 +101,7 @@ Latest successful push run: **#1061**, head
   - **25** PLAYER Router tests
   - **7** PLAYER polling-lifecycle tests
 
-All three CI jobs in run #1061 completed successfully. The AST parity tests
+All three CI jobs in run #1087 completed successfully. The GUARD v3 role-lookup checks now fail closed for unexpected exceptions as well as normal Telegram API exceptions; target-role verification follows the same fail-closed rule. The AST parity tests
 compare the full command inventories from the legacy GUARD/PLAYER modules
 with the isolated v3 Routers; the deployment tests verify the systemd entry
 points, process separation, sandboxing, and explicit VPS/network/backup gates.
