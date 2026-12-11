@@ -13,7 +13,8 @@ from aiogram.types import Message
 
 from app.guard_storage import (
     ensure_group, get_setting, get_group_stats, get_moderation_log,
-    set_setting, log_action,
+    set_setting, log_action, add_blocked_word, remove_blocked_word,
+    list_blocked_words,
 )
 
 logger = logging.getLogger(__name__)
@@ -44,6 +45,26 @@ def _truncate_utf16_text(value, max_units):
         kept.append(character)
         units += character_units
     return "".join(kept) + "…"
+
+
+def format_blocked_words(words, max_utf16_units=3500):
+    """Format untrusted blocked words within Telegram's message-size ceiling."""
+    header = "کلمات ممنوعه:"
+    notice = "… ادامه فهرست در این پیام نمایش داده نشد."
+    notice_units = len(notice.encode("utf-16-le")) // 2
+    lines = [header]
+    used_units = len(header.encode("utf-16-le")) // 2
+    content_limit = max_utf16_units - notice_units - 1
+    for word in words:
+        value = _truncate_utf16_text(word, 60)
+        line_units = len(value.encode("utf-16-le")) // 2
+        if used_units + 1 + line_units > content_limit:
+            if used_units + 1 + notice_units <= max_utf16_units:
+                lines.append(notice)
+            break
+        lines.append(value)
+        used_units += 1 + line_units
+    return "\n".join(lines)
 
 
 def format_moderation_log(entries, max_utf16_units=3500):
@@ -357,5 +378,100 @@ def create_guard_router():
                 "\n⚠️ تنظیم تغییر کرد، اما ثبت گزارش مدیریتی در پایگاه‌داده ناموفق بود."
             )
         await message.answer(response)
+
+
+    @router.message(Command("addword", "delword", "words"))
+    async def manage_blocked_words(message: Message):
+        if not await require_admin(message):
+            return
+        try:
+            ensure_group(message.chat.id, message.chat.title)
+        except sqlite3.Error:
+            logger.exception(
+                "Could not initialize blocked-word storage for chat %s",
+                message.chat.id,
+            )
+            await message.answer(
+                "دسترسی به فهرست کلمات ممنوعه به‌دلیل خطای پایگاه‌داده ممکن نشد."
+            )
+            return
+
+        command_text = (message.text or "").split(maxsplit=1)[0]
+        command = command_text.split("@", 1)[0].lstrip("/").lower()
+        if command == "words":
+            try:
+                words = list_blocked_words(message.chat.id, limit=1000)
+            except sqlite3.Error:
+                logger.exception(
+                    "Could not read blocked words for chat %s", message.chat.id
+                )
+                await message.answer(
+                    "خواندن فهرست کلمات ممنوعه انجام نشد؛ دوباره تلاش کن."
+                )
+                return
+            if not words:
+                await message.answer("فهرست کلمات ممنوعه این گروه خالی است.")
+            else:
+                await message.answer(format_blocked_words(words))
+            return
+
+        parts = (message.text or "").split(maxsplit=1)
+        word = parts[1].strip() if len(parts) > 1 else ""
+        if not word or len(word) > 60:
+            await message.answer(
+                "یک کلمه یا عبارت تا ۶۰ نویسه وارد کن. نمونه: /addword کلمه"
+            )
+            return
+
+        actor = getattr(message, "sender_chat", None)
+        actor_id = (
+            getattr(actor, "id", None) if actor is not None
+            else getattr(getattr(message, "from_user", None), "id", None)
+        )
+        if command == "addword":
+            try:
+                added = add_blocked_word(message.chat.id, word, actor_id)
+            except sqlite3.Error:
+                logger.exception(
+                    "Could not add blocked word for chat %s", message.chat.id
+                )
+                await message.answer("افزودن عبارت انجام نشد؛ پایگاه‌داده خطا داد.")
+                return
+            if not added:
+                await message.answer("این عبارت قبلاً ثبت شده یا معتبر نیست.")
+                return
+            action = "add_blocked_word"
+            success_text = "این عبارت به فهرست ممنوعه اضافه شد."
+        else:
+            try:
+                removed = remove_blocked_word(message.chat.id, word)
+            except sqlite3.Error:
+                logger.exception(
+                    "Could not remove blocked word for chat %s", message.chat.id
+                )
+                await message.answer("حذف عبارت انجام نشد؛ پایگاه‌داده خطا داد.")
+                return
+            if not removed:
+                await message.answer("این عبارت در فهرست ممنوعه نبود.")
+                return
+            action = "remove_blocked_word"
+            success_text = "عبارت از فهرست ممنوعه حذف شد."
+
+        audit_saved = True
+        try:
+            log_action(message.chat.id, actor_id, None, action, word)
+        except sqlite3.Error:
+            audit_saved = False
+            logger.exception(
+                "Blocked word %s in chat %s changed but audit logging failed",
+                action, message.chat.id,
+            )
+        if audit_saved:
+            await message.answer(success_text)
+        else:
+            await message.answer(
+                success_text +
+                "\n⚠️ تغییر انجام شد، اما ثبت گزارش مدیریتی در پایگاه‌داده ناموفق بود."
+            )
 
     return router
