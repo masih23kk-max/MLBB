@@ -1209,7 +1209,7 @@ def build_dispatcher(bot):
         command = get_normalized_command(message)
         if command == "words":
             try:
-                words = list_blocked_words(message.chat.id)
+                words = list_blocked_words(message.chat.id, limit=1000)
             except sqlite3.Error:
                 logger.exception("Could not read blocked words for chat %s", message.chat.id)
                 await message.reply("خواندن فهرست کلمات ممنوعه انجام نشد؛ دوباره تلاش کن.")
