@@ -3,7 +3,7 @@ import unittest
 import time
 from unittest.mock import AsyncMock, Mock, patch
 
-from app import group_access
+from app import group_access_common
 from app.player_controller import PlayerController
 
 
@@ -44,12 +44,12 @@ class StatusAwareCalls:
 class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.group_access_patcher = patch.object(
-            group_access, "ALLOWED_GROUP_ID", -1001
+            group_access_common, "ALLOWED_GROUP_ID", -1001
         )
         self.group_access_patcher.start()
         self.addCleanup(self.group_access_patcher.stop)
         self.group_ids_patcher = patch.object(
-            group_access, "ALLOWED_GROUP_IDS", frozenset()
+            group_access_common, "ALLOWED_GROUP_IDS", frozenset()
         )
         self.group_ids_patcher.start()
         self.addCleanup(self.group_ids_patcher.stop)
