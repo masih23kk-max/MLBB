@@ -70,6 +70,7 @@ class DatabaseTests(unittest.TestCase):
     def test_database_path_rejects_symlinks(self):
         target = Path(self.temp_dir.name) / "target.sqlite3"
         target.write_text("", encoding="utf-8")
+        os.chmod(target, 0o644)
         database.DATABASE_PATH.symlink_to(target)
         with self.assertRaises(OSError):
             with database.get_connection():
