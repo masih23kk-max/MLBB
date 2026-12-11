@@ -65,23 +65,15 @@ PLAYER currently registers:
 
 ## Implementation sequence
 
-1. Add a dedicated migration branch/commit and update the dependency pin to a
-   supported aiogram 3.x version only in that change.
-2. Migrate the shared allowlist middleware first and test allowed group,
-   unlisted group, private chat, channel post, callback update and membership
-   update cases.
-3. Introduce a Router for GUARD; move handlers in small groups while retaining
-   existing authorization checks and moderation semantics.
-4. Introduce a separate Router for PLAYER and migrate its queue/playback
-   commands.
-5. Replace both executor-based entry points with explicit async polling
-   lifecycle. Confirm shutdown closes each bot session cleanly.
-6. Update test fixtures and mocks to aiogram 3 models; do not delete or skip
-   behavior tests to make the suite green.
-7. Retire Python 3.8 from CI after the dependency migration; keep Python 3.11+
-   coverage and add the production-supported version(s).
-8. Run the full suite, import checks, and mocked polling startup/shutdown tests.
-   Then perform real Telegram acceptance tests on the VPS before production use.
+1. Keep the production dependency pin unchanged while validating the migration in the isolated `requirements-aiogram3.txt` environment. The isolated CI job installs aiogram 3.34.0 on Python 3.11 and validates migration components independently.
+2. **Shared access adapter started:** `app/group_access_v3.py` implements the aiogram 3 update-middleware callable contract without importing the aiogram 2 adapter. `tests/test_group_access_v3.py` covers allowed/unlisted groups, private chats, channels, callbacks, inline callbacks, edited messages, membership updates, missing group context, and registration on a real aiogram 3 Dispatcher.
+3. **First GUARD handler migrated in isolation:** `app/guard_router_v3.py` provides an aiogram 3 Router for `/start` and `/help`, preserving the existing Persian help response. `tests/test_guard_router_v3.py` verifies dispatcher attachment and reply content. Neither the middleware nor this router is attached to the production GUARD or PLAYER entry point yet.
+4. Introduce the remaining GUARD handlers in small groups while retaining existing authorization checks and moderation semantics.
+5. Introduce a separate Router for PLAYER and migrate its queue/playback commands.
+6. Replace both executor-based entry points with explicit async polling lifecycle. Confirm shutdown closes each bot session cleanly.
+7. Update test fixtures and mocks to aiogram 3 models; do not delete or skip behavior tests to make the suite green.
+8. Retire Python 3.8 from CI after the dependency migration; keep Python 3.11+ coverage and add the production-supported version(s).
+9. Run the full suite, import checks, and mocked polling startup/shutdown tests. Then perform real Telegram acceptance tests on the VPS before production use.
 
 ## Acceptance gate
 
