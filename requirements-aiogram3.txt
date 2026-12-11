@@ -1,4 +1,4 @@
 # Runtime dependencies for the migrated GUARD and PLAYER aiogram 3 entry points.
 # Use Python 3.11 or newer. requirements.txt remains for legacy regression tests only.
 aiogram==3.34.0
-python-dotenv==1.0.1
+python-dotenv==1.2.4
