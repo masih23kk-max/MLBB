@@ -89,13 +89,12 @@ VPS acceptance gate.
 
 ## Latest isolated CI validation
 
-- Latest complete successful CI run: **#1029**, head `ec7cd2859261e7bfcd87aeae2ef2e57c4f084c6a`.
-- Python 3.8 and Python 3.11 each passed **513 tests (124 skipped)**.
-- Isolated aiogram 3.34.0 / Python 3.11 test groups passed:
+- Latest successful push run: **#1030**, head `ec7cd2859261e7bfcd87aeae2ef2e57c4f084c6a`.
+- Main suite: **513 tests passed, 124 skipped** on both Python 3.8 and Python 3.11.
+- Isolated aiogram 3.34.0 / Python 3.11 test groups all passed:
   - **14** shared-access adapter tests
   - **84** GUARD Router tests
   - **7** GUARD polling-lifecycle tests
   - **25** PLAYER Router tests
   - **7** PLAYER polling-lifecycle tests
-- These isolated test steps all passed. Some surrounding push workflows were cancelled by newer commits; the final current-head workflow still needs to finish before calling the branch fully green.
-- Future systemd templates target the v3 launchers, but they are explicitly blocked from enable/start until behavior parity, full CI, and VPS acceptance gates are complete. The existing production launchers are not switched automatically.
+- Future systemd templates target the v3 launchers, but deployment instructions explicitly block enabling or starting them until behavior parity and VPS acceptance gates are approved. Existing production launchers are not switched automatically.
