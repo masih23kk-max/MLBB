@@ -76,6 +76,15 @@ def initialize_database():
         FOREIGN KEY (chat_id) REFERENCES groups(chat_id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS user_mute_permissions (
+        chat_id INTEGER NOT NULL,
+        user_id INTEGER NOT NULL,
+        permissions_json TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (chat_id, user_id),
+        FOREIGN KEY (chat_id) REFERENCES groups(chat_id) ON DELETE CASCADE
+    );
+
     CREATE TABLE IF NOT EXISTS user_warnings (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         chat_id INTEGER NOT NULL,
