@@ -776,6 +776,33 @@ class GuardModerationCommandTests(unittest.TestCase):
         self.assertIn("پاک‌سازی سابقه", text)
         self.assertNotIn("بازیابی امن دسترسی‌ها به‌دلیل خطای پایگاه‌داده انجام نشد", text)
 
+    def test_mute_precheck_failure_does_not_claim_a_snapshot_was_saved(self):
+        class TelegramUnavailable(Exception):
+            pass
+
+        target = SimpleNamespace(id=77, is_bot=False, full_name="Member")
+        message = self.make_message("mute", target, "10m")
+        message.bot.get_chat_member.return_value = SimpleNamespace(status="member")
+        message.bot.get_chat.side_effect = TelegramUnavailable("get chat timeout")
+
+        async def run():
+            with mock.patch.object(
+                guard_bot, "TelegramAPIError", TelegramUnavailable
+            ), mock.patch.object(
+                guard_bot, "save_mute_permissions"
+            ) as save_snapshot:
+                await self.handlers["mute_user"](message)
+                save_snapshot.assert_not_called()
+
+        with mock.patch.object(
+            guard_bot, "require_admin", new=mock.AsyncMock(return_value=True)
+        ):
+            asyncio.run(run())
+        message.bot.restrict_chat_member.assert_not_awaited()
+        message.reply.assert_awaited_once()
+        self.assertIn("هیچ درخواست سکوتی ارسال نشد", message.reply.await_args.args[0])
+        self.assertNotIn("سابقه دسترسی قبلی حفظ شده", message.reply.await_args.args[0])
+
 
 if __name__ == "__main__":
     unittest.main()
