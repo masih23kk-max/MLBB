@@ -18,6 +18,29 @@ def state(status="playing", item_id=1, source="https://example.test/a.mp3", chat
     }
 
 
+class StatusAwareCalls:
+    def __init__(self, capture_statuses=None, probe_error=None):
+        self.capture_statuses = capture_statuses or {}
+        self.probe_error = probe_error
+        self.play = AsyncMock()
+        self.pause = AsyncMock()
+        self.resume = AsyncMock()
+        self.leave_call = AsyncMock()
+        self.change_volume_call = AsyncMock()
+
+    @property
+    async def calls(self):
+        if self.probe_error is not None:
+            raise self.probe_error
+        from types import SimpleNamespace
+        return {
+            chat_id: SimpleNamespace(
+                capture=SimpleNamespace(name=status)
+            )
+            for chat_id, status in self.capture_statuses.items()
+        }
+
+
 class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.group_access_patcher = patch.object(
@@ -41,6 +64,75 @@ class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
             self.calls, state_loader=lambda: list(self.states),
             advance_func=Mock(return_value=None), interval=0.25,
         )
+
+    async def test_public_capture_status_detects_missing_outgoing_stream(self):
+        self.states = [state()]
+        calls = StatusAwareCalls({-1001: "ACTIVE"})
+        controller = PlayerController(
+            calls, state_loader=lambda: list(self.states),
+            advance_func=Mock(return_value=None), interval=0.25,
+        )
+        await controller.reconcile_once()
+        self.assertEqual(calls.play.await_count, 1)
+
+        calls.capture_statuses = {}
+        controller._engine_probe_grace_until[-1001] = time.monotonic() - 1
+        await controller.reconcile_once()
+
+        self.assertEqual(calls.play.await_count, 2)
+        self.assertEqual(controller._observed[-1001], ("playing", 1))
+
+    async def test_public_capture_status_resumes_engine_paused_while_db_playing(self):
+        self.states = [state()]
+        calls = StatusAwareCalls({-1001: "ACTIVE"})
+        controller = PlayerController(
+            calls, state_loader=lambda: list(self.states),
+            advance_func=Mock(return_value=None), interval=0.25,
+        )
+        await controller.reconcile_once()
+        calls.capture_statuses = {-1001: "PAUSED"}
+
+        await controller.reconcile_once()
+
+        calls.resume.assert_awaited_once_with(-1001)
+        self.assertEqual(controller._observed[-1001], ("playing", 1))
+
+    async def test_public_capture_status_pauses_engine_active_while_db_paused(self):
+        self.states = [state()]
+        calls = StatusAwareCalls({-1001: "ACTIVE"})
+        controller = PlayerController(
+            calls, state_loader=lambda: list(self.states),
+            advance_func=Mock(return_value=None), interval=0.25,
+        )
+        await controller.reconcile_once()
+        self.states = [state(status="paused")]
+
+        await controller.reconcile_once()
+
+        calls.pause.assert_awaited_once_with(-1001)
+        self.assertEqual(controller._observed[-1001], ("paused", 1))
+
+    async def test_public_capture_status_probe_failure_is_fatal_after_threshold(self):
+        self.states = [state()]
+        calls = StatusAwareCalls(probe_error=RuntimeError("native status unavailable"))
+        controller = PlayerController(
+            calls, state_loader=lambda: list(self.states),
+            advance_func=Mock(return_value=None), interval=0.25,
+        )
+        await controller.reconcile_once()
+        await controller.reconcile_once()
+        with self.assertRaisesRegex(RuntimeError, "status probe repeatedly failed"):
+            await controller.reconcile_once()
+
+    async def test_controller_run_propagates_fatal_engine_probe_failure(self):
+        self.states = [state()]
+        calls = StatusAwareCalls(probe_error=RuntimeError("native status unavailable"))
+        controller = PlayerController(
+            calls, state_loader=lambda: list(self.states),
+            advance_func=Mock(return_value=None), interval=0.001,
+        )
+        with self.assertRaisesRegex(RuntimeError, "status probe repeatedly failed"):
+            await controller.run()
 
     async def test_initial_playing_state_starts_stream(self):
         self.states = [state()]
