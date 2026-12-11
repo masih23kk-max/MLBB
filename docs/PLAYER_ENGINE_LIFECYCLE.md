@@ -33,6 +33,28 @@ the source revision used for the pinned 3.0.1 release.
   heard by participants. A native reader can remain registered while its media
   path is stalled. PyTgCalls 3.0.1 does not expose a documented public outgoing
   audio-frame counter or process-wide media-health API.
+- A tempting alternative is `filters.stream_frame(Direction.OUTGOING,
+  Device.MICROPHONE)`. Source inspection shows this is **not** a reliable
+  outgoing-audio heartbeat for normal URL/file playback: in the pinned native
+  source, `StreamManager::setup_capture_callbacks` sends audio data to the
+  outgoing streamer but only appends frames to the public frame callback for
+  shared video. Therefore a Python `StreamFrames` handler does not receive
+  normal outgoing audio frames from `MediaStream` URL playback.
+  See the pinned
+  [PyTgCalls frame handler](https://github.com/pytgcalls/pytgcalls/blob/8a4310a658af6426a09eb6cd33ef489550ed0d67/pytgcalls/methods/internal/handle_stream_frame.py)
+  and
+  [NTgCalls capture callback](https://github.com/pytgcalls/ntgcalls/blob/80e7de2308052ec64b2579c7809f6dfe3a2b97fd/ntgcalls/src/media/stream_manager.cpp#L522-L565).
+- An independent observer is technically more promising: a second authorized
+  PyTgCalls account can join a dedicated test group, configure
+  `record(chat_id, RecordStream(audio=True))`, and observe incoming audio
+  frames via `filters.stream_frame(Direction.INCOMING, Device.MICROPHONE)`.
+  The native playback callback emits frames for external recording sinks.
+  This can verify that audio frames reached a separate Telegram client, which
+  is stronger than the PLAYER process's local capture status. A production
+  monitor would still need to correlate incoming SSRCs to the PLAYER account,
+  tolerate other participants and silence, and account for the extra account,
+  session, group permissions, and network cost. This observer is therefore a
+  future end-to-end acceptance harness, not an enabled production dependency.
 - PyTgCalls 3.0.1 declares `ntgcalls>=3.0.2,<4.0.0` rather than an exact
   native dependency version. A deployment lockfile should pin the resolved
   native wheel and its hash for repeatable builds.
@@ -75,11 +97,13 @@ a given account/session. Keep the Telethon session and `.env` outside the
 repository with restrictive filesystem permissions.
 
 A process supervisor alone cannot detect a silent engine failure if the Python
-process remains alive. Before claiming full automatic recovery, add and validate
-an independent health probe that verifies actual audio/media progress, define
-its failure threshold, and test the resulting full-process restart without
-duplicating Telegram calls or leaking tasks. The current public capture-status
-probe is deliberately not represented as that stronger heartbeat. Do not use
+process remains alive. The public outgoing-audio frame callback is not emitted
+for normal URL/file playback, so a same-process outgoing-audio heartbeat cannot
+be built from that event. The next meaningful validation is a separate
+observer-account acceptance harness that measures incoming frames from the
+PLAYER account in a dedicated test group. Do not claim production automatic
+recovery until SSRC correlation, observer failure behavior, and full-process
+restart have been tested without duplicate calls or leaked tasks. Do not use
 private PyTgCalls internals as a substitute for that probe.
 
 ## Validation limits
