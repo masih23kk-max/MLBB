@@ -88,10 +88,10 @@ MTProto/WebRTC engine remains a separate process in app/player_service.py.
 
 ## Latest CI validation
 
-Latest successful PR run: #1043, head
-daab632c51b430d7937af444f0a2e8fb81ff4a36.
+Latest successful PR run: #1049, head
+afc42378fe42ee5f3915262d5a23f6e69811cdf0.
 
-- Legacy regression suite: 515 tests passed, 126 version-gated skips on
+- Legacy regression suite: 524 tests passed, 126 version-gated skips on
   both Python 3.8 and Python 3.11.
 - Isolated aiogram 3.34.0 / Python 3.11:
   - 14 shared-access adapter tests
