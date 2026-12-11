@@ -11,6 +11,8 @@ from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import Command
 from aiogram.types import Message
 
+from app.group_access_v3 import is_allowed_group
+
 from app.guard_storage import (
     ensure_group, get_setting, get_group_stats, get_moderation_log,
     set_setting, log_action, add_blocked_word, remove_blocked_word,
@@ -181,6 +183,7 @@ async def is_group_admin(message: Message) -> bool:
     if (
         chat is None
         or getattr(chat, "type", None) not in ("group", "supergroup")
+        or not is_allowed_group(getattr(chat, "id", None))
     ):
         return False
 
