@@ -667,5 +667,48 @@ class GuardModerationCommandTests(unittest.TestCase):
         self.assertIn("نامشخص", message.reply.await_args.args[0])
 
 
+    def test_ban_precheck_failure_does_not_claim_or_log_a_ban(self):
+        class TelegramUnavailable(Exception):
+            pass
+
+        target = SimpleNamespace(id=77, is_bot=False, full_name="Member")
+        message = self.make_message("ban", target)
+        message.bot.get_chat_member.side_effect = TelegramUnavailable("lookup timeout")
+
+        async def run():
+            with mock.patch.object(
+                guard_bot, "TelegramAPIError", TelegramUnavailable
+            ), mock.patch.object(
+                guard_bot, "require_admin", new=mock.AsyncMock(return_value=True)
+            ), mock.patch.object(guard_bot, "safe_log_action") as log_action:
+                await self.handlers["ban_user"](message)
+                log_action.assert_not_called()
+        asyncio.run(run())
+        message.bot.ban_chat_member.assert_not_awaited()
+        self.assertEqual(message.bot.get_chat_member.await_count, 1)
+        self.assertIn("هیچ درخواست مسدودسازی ارسال نشد", message.reply.await_args.args[0])
+
+    def test_unban_precheck_failure_does_not_claim_or_log_an_unban(self):
+        class TelegramUnavailable(Exception):
+            pass
+
+        target = SimpleNamespace(id=77, is_bot=False, full_name="Member")
+        message = self.make_message("unban", target)
+        message.bot.get_chat_member.side_effect = TelegramUnavailable("lookup timeout")
+
+        async def run():
+            with mock.patch.object(
+                guard_bot, "TelegramAPIError", TelegramUnavailable
+            ), mock.patch.object(
+                guard_bot, "require_admin", new=mock.AsyncMock(return_value=True)
+            ), mock.patch.object(guard_bot, "safe_log_action") as log_action:
+                await self.handlers["unban_user"](message)
+                log_action.assert_not_called()
+        asyncio.run(run())
+        message.bot.unban_chat_member.assert_not_awaited()
+        self.assertEqual(message.bot.get_chat_member.await_count, 1)
+        self.assertIn("هیچ درخواست رفع مسدودی ارسال نشد", message.reply.await_args.args[0])
+
+
 if __name__ == "__main__":
     unittest.main()
