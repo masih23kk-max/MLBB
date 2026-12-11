@@ -61,7 +61,10 @@ class PlayerServiceTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_connection_monitor_reconciles_after_transient_reconnect(self):
         client = Mock()
-        client.is_connected = Mock(side_effect=[False, True])
+        connection_states = iter([False, True])
+        client.is_connected = Mock(
+            side_effect=lambda: next(connection_states, True)
+        )
         controller = Mock()
         controller.reconcile_once = AsyncMock()
 
@@ -81,7 +84,7 @@ class PlayerServiceTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_connection_monitor_does_not_reconcile_without_reconnect(self):
         client = Mock()
-        client.is_connected = Mock(side_effect=[True, True, True])
+        client.is_connected = Mock(return_value=True)
         controller = Mock()
         controller.reconcile_once = AsyncMock()
 
