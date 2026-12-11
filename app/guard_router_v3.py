@@ -238,48 +238,8 @@ async def _verify_ban_state(bot, chat_id, user_id, expected_banned):
 
 
 
-async def verify_unmute_state(bot, chat_id, user_id, expected_permissions):
-    """Verify an ambiguous unmute against Telegram's current member state."""
-    try:
-        member = await bot.get_chat_member(chat_id, user_id)
-    except TelegramAPIError as exc:
-        logger.warning(
-            "Could not verify unmute state in chat %s for user %s: %s",
-            chat_id, user_id, exc,
-        )
-        return None
-    status = getattr(member, "status", None)
-    if status == "member":
-        return True
-    if status != "restricted" or not bool(getattr(member, "is_member", False)):
-        return False
-    actual = {
-        key: getattr(member, key, None) for key in expected_permissions
-    }
-    if any(type(value) is not bool for value in actual.values()):
-        return None
-    return actual == expected_permissions
 
 
-async def verify_unmute_state(bot, chat_id, user_id, expected_permissions):
-    """Verify exact restored permissions after an ambiguous Telegram response."""
-    try:
-        member = await bot.get_chat_member(chat_id, user_id)
-    except TelegramAPIError as exc:
-        logger.warning(
-            "Could not verify unmute state in chat %s for user %s: %s",
-            chat_id, user_id, exc,
-        )
-        return None
-    status = getattr(member, "status", None)
-    if status == "member":
-        return True
-    if status != "restricted" or not bool(getattr(member, "is_member", False)):
-        return False
-    actual = {key: getattr(member, key, None) for key in expected_permissions}
-    if any(type(value) is not bool for value in actual.values()):
-        return None
-    return actual == expected_permissions
 
 
 
