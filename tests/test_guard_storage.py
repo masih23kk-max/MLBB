@@ -18,6 +18,14 @@ class GuardStorageTests(unittest.TestCase):
         database.DATABASE_PATH = self.original_path
         self.temp_dir.cleanup()
 
+    def test_ensuring_unchanged_group_does_not_write_database_rows(self):
+        guard_storage.ensure_group(100, "Stable title")
+        with database.get_connection() as connection:
+            before = connection.total_changes
+            guard_storage.ensure_group(100, "Stable title")
+            after = connection.total_changes
+        self.assertEqual(after - before, 0)
+
     def test_group_settings_are_independent(self):
         guard_storage.ensure_group(100, "Group A")
         guard_storage.ensure_group(200, "Group B")
