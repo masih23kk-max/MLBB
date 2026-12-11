@@ -567,8 +567,8 @@ class GuardModerationCommandTests(unittest.TestCase):
         ), mock.patch.object(guard_bot, "safe_log_action"):
             asyncio.run(run())
         message.bot.restrict_chat_member.assert_awaited_once()
-        self.assertEqual(message.reply.await_count, 2)
-        self.assertIn("پاسخ تلگرام قطعی نبود", message.reply.await_args_list[-1].args[0])
+        self.assertEqual(message.reply.await_count, 1)
+        self.assertIn("بی‌صدا شد", message.reply.await_args.args[0])
 
 
     def test_ban_confirms_applied_state_after_ambiguous_telegram_error(self):
