@@ -238,6 +238,8 @@ class PlayerStorageTests(unittest.TestCase):
     def test_concurrent_skip_and_stream_end_are_linearizable(self):
         for iteration in range(10):
             with self.subTest(iteration=iteration):
+                player_storage.stop_playback(-1001)
+                player_storage.clear_queue(-1001)
                 first_id = player_storage.enqueue(
                     -1001, 10, "audio",
                     "https://media.example.test/first.mp3", "First"
