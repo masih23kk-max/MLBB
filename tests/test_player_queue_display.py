@@ -31,6 +31,40 @@ class PlayerQueueDisplayTests(unittest.TestCase):
 
         self.assertEqual(format_queue_item(2, item), "2. #42 [ویدئو] A video")
 
+    def test_long_title_is_truncated_by_utf16_units(self):
+        item = {
+            "id": 44,
+            "media_type": "audio",
+            "title": "🎵" * 200,
+            "requested_by": 123456789,
+            "source": "https://media.example.test/private-track.mp3",
+        }
+
+        line = format_queue_item(20, item)
+        title = line.split("] ", 1)[1]
+
+        self.assertTrue(title.endswith("…"))
+        self.assertLessEqual(
+            len(title.encode("utf-16-le")) // 2,
+            120,
+        )
+
+    def test_twenty_max_length_queue_lines_fit_one_telegram_message(self):
+        item = {
+            "id": 9223372036854775807,
+            "media_type": "video",
+            "title": "🎬" * 256,
+            "requested_by": 123456789,
+            "source": "https://media.example.test/private-video.mp4",
+        }
+        lines = [format_queue_item(index, item) for index in range(1, 21)]
+        message = "صف پخش این گروه:\\n" + "\\n".join(lines)
+
+        self.assertLessEqual(
+            len(message.encode("utf-16-le")) // 2,
+            4096,
+        )
+
     def test_multiline_title_is_normalized_to_one_queue_line(self):
         item = {
             "id": 43,
