@@ -92,6 +92,8 @@ class ObserverFrameMonitor:
         self._participant_events = []
         self._participant_events_overflowed = False
         self._participant_mapping_valid = False
+        self._ssrc_to_user.clear()
+        self._user_to_ssrc.clear()
 
     def set_participants(self, participants):
         """Replace the SSRC ownership map from a fresh participant snapshot.
