@@ -6,6 +6,7 @@ account access and must remain private and excluded from version control.
 import asyncio
 import logging
 import os
+import inspect
 from pathlib import Path
 
 from app.config import (
@@ -88,7 +89,7 @@ async def run_service(client, calls, wait_fn=None, controller=None):
         await client.start()
         _restrict_session_file_permissions(client)
         disconnected = getattr(client, "disconnected", None)
-        if disconnected is not None and hasattr(disconnected, "__await__"):
+        if inspect.isawaitable(disconnected):
             async def watch_disconnect():
                 try:
                     await disconnected
