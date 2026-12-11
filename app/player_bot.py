@@ -43,10 +43,24 @@ async def is_group_admin(message):
         return False
 
 
+def _truncate_telegram_title(value, max_utf16_units=120):
+    """Normalize and bound an untrusted title by Telegram's UTF-16 text units."""
+    title = " ".join(str(value).split())
+    units = 0
+    kept = []
+    for character in title:
+        character_units = 2 if ord(character) > 0xFFFF else 1
+        if units + character_units > max_utf16_units:
+            return "".join(kept) + "…"
+        kept.append(character)
+        units += character_units
+    return title
+
+
 def format_queue_item(index, item):
-    """Format a public queue line without exposing requester IDs or source URLs."""
+    """Format a bounded public queue line without IDs or source URLs."""
     media_label = "صوت" if item["media_type"] == "audio" else "ویدئو"
-    title = " ".join(str(item["title"]).split())
+    title = _truncate_telegram_title(item["title"])
     return "{}. #{} [{}] {}".format(index, item["id"], media_label, title)
 
 
