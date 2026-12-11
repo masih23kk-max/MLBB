@@ -1,6 +1,8 @@
 """Tests for the MLBB PLAYER queue storage."""
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from unittest.mock import patch
 from pathlib import Path
 
@@ -232,6 +234,56 @@ class PlayerStorageTests(unittest.TestCase):
         self.assertIsNone(player_storage.advance_after_end(-1001, current["id"]))
         self.assertEqual(player_storage.get_playback_state(-1001)["status"], "idle")
 
+
+    def test_concurrent_skip_and_stream_end_are_linearizable(self):
+        for iteration in range(10):
+            with self.subTest(iteration=iteration):
+                first_id = player_storage.enqueue(
+                    -1001, 10, "audio",
+                    "https://media.example.test/first.mp3", "First"
+                )
+                second_id = player_storage.enqueue(
+                    -1001, 10, "audio",
+                    "https://media.example.test/second.mp3", "Second"
+                )
+                third_id = player_storage.enqueue(
+                    -1001, 10, "audio",
+                    "https://media.example.test/third.mp3", "Third"
+                )
+                current = player_storage.start_next(-1001)
+                self.assertEqual(current["id"], first_id)
+
+                barrier = Barrier(2)
+
+                def skip():
+                    barrier.wait()
+                    return player_storage.skip_current(-1001)
+
+                def stream_end():
+                    barrier.wait()
+                    return player_storage.advance_after_end(-1001, first_id)
+
+                with ThreadPoolExecutor(max_workers=2) as executor:
+                    skip_future = executor.submit(skip)
+                    end_future = executor.submit(stream_end)
+                    skipped = skip_future.result(timeout=10)
+                    advanced = end_future.result(timeout=10)
+
+                state = player_storage.get_playback_state(-1001)
+                queued_ids = [
+                    item["id"] for item in player_storage.get_queue(-1001)
+                ]
+                # If stream-end wins, skip advances once more to Third.
+                # If skip wins, the stale stream-end event cannot advance it.
+                self.assertIn(state["item_id"], (second_id, third_id))
+                if state["item_id"] == second_id:
+                    self.assertIsNone(skipped) is False
+                    self.assertFalse(advanced)
+                    self.assertEqual(queued_ids, [third_id])
+                else:
+                    self.assertEqual(skipped["id"], third_id)
+                    self.assertEqual(advanced["id"], second_id)
+                    self.assertEqual(queued_ids, [])
 
     def test_remove_queue_item_is_limited_to_requester_unless_admin(self):
         first_id = player_storage.enqueue(
