@@ -60,7 +60,7 @@ class GuardRouterV3Tests(unittest.TestCase):
         dispatcher.include_router(self.router)
         self.assertIs(self.router.parent_router, dispatcher)
         self.assertEqual(self.router.name, "mlbb_guard")
-        self.assertEqual(len(self.router.message.handlers), 15)
+        self.assertEqual(len(self.router.message.handlers), 17)
         self.assertEqual(len(self.router.my_chat_member.handlers), 1)
 
     def test_start_help_handler_preserves_existing_help_response(self):
@@ -1067,6 +1067,144 @@ class GuardRouterV3Tests(unittest.TestCase):
         ) as ensure:
             asyncio.run(callback(update))
         ensure.assert_not_called()
+
+    def make_moderation_message(self, text="hello", sender_chat=None):
+        message = self.make_message(sender_chat=sender_chat)
+        message.text = text
+        message.caption = None
+        message.entities = []
+        message.caption_entities = []
+        message.content_type = "text"
+        message.delete = AsyncMock()
+        return message
+
+    def test_text_word_filter_deletes_and_audits_matching_message(self):
+        message = self.make_moderation_message("blocked phrase")
+        message.bot.get_chat_member.return_value = SimpleNamespace(status="member")
+        settings = {"guard_enabled": "1", "wordfilter_enabled": "1"}
+        with patch.object(
+            self.module, "get_setting",
+            side_effect=lambda chat_id, key, default="0": settings.get(key, default),
+        ), patch.object(
+            self.module, "get_blocked_words", return_value=["blocked"]
+        ), patch.object(
+            self.module, "contains_blocked_word", return_value="blocked"
+        ), patch.object(self.module, "_safe_log_action") as audit:
+            asyncio.run(self.handler("moderate_text")(message))
+        message.delete.assert_awaited_once()
+        audit.assert_called_once_with(-100123, 999, 55, "delete_blocked_word", "matched=blocked")
+
+    def test_text_filter_skips_messages_when_admin_lookup_fails(self):
+        class TelegramUnavailable(Exception):
+            pass
+        message = self.make_moderation_message("blocked phrase")
+        message.bot.get_chat_member.side_effect = TelegramUnavailable("offline")
+        settings = {"guard_enabled": "1", "wordfilter_enabled": "1"}
+        with patch.object(self.module, "TelegramAPIError", TelegramUnavailable), patch.object(
+            self.module, "get_setting",
+            side_effect=lambda chat_id, key, default="0": settings.get(key, default),
+        ), patch.object(
+            self.module, "contains_blocked_word", return_value="blocked"
+        ):
+            asyncio.run(self.handler("moderate_text")(message))
+        message.delete.assert_not_awaited()
+
+    def test_channel_sender_chat_does_not_inherit_admin_from_compat_user(self):
+        message = self.make_moderation_message(
+            "blocked phrase", sender_chat=SimpleNamespace(id=-100777)
+        )
+        settings = {"guard_enabled": "1", "wordfilter_enabled": "1"}
+        with patch.object(
+            self.module, "get_setting",
+            side_effect=lambda chat_id, key, default="0": settings.get(key, default),
+        ), patch.object(
+            self.module, "contains_blocked_word", return_value="blocked"
+        ):
+            asyncio.run(self.handler("moderate_text")(message))
+        message.bot.get_chat_member.assert_not_awaited()
+        message.delete.assert_awaited_once()
+
+    def test_text_filter_ignores_unlisted_group(self):
+        message = self.make_moderation_message("blocked phrase")
+        with patch.object(self.module, "is_allowed_group", return_value=False), patch.object(
+            self.module, "ensure_group"
+        ) as ensure:
+            asyncio.run(self.handler("moderate_text")(message))
+        ensure.assert_not_called()
+        message.delete.assert_not_awaited()
+
+    def test_text_filter_respects_global_guard_switch(self):
+        message = self.make_moderation_message("blocked phrase")
+        with patch.object(self.module, "get_setting", return_value="0"), patch.object(
+            self.module, "contains_blocked_word", return_value="blocked"
+        ):
+            asyncio.run(self.handler("moderate_text")(message))
+        message.bot.get_chat_member.assert_not_awaited()
+        message.delete.assert_not_awaited()
+
+    def test_media_lock_deletes_media_for_regular_member(self):
+        message = self.make_moderation_message()
+        message.text = None
+        message.caption = None
+        message.content_type = "photo"
+        message.photo = [SimpleNamespace(file_unique_id="photo-1")]
+        message.bot.get_chat_member.return_value = SimpleNamespace(status="member")
+        settings = {"guard_enabled": "1", "medialock_enabled": "1"}
+        with patch.object(
+            self.module, "get_setting",
+            side_effect=lambda chat_id, key, default="0": settings.get(key, default),
+        ):
+            asyncio.run(self.handler("moderate_media")(message))
+        message.delete.assert_awaited_once()
+
+    def test_media_caption_link_filter_deletes_caption(self):
+        message = self.make_moderation_message()
+        message.text = None
+        message.caption = "visit https://example.com"
+        message.content_type = "photo"
+        message.photo = [SimpleNamespace(file_unique_id="photo-2")]
+        message.bot.get_chat_member.return_value = SimpleNamespace(status="member")
+        settings = {"guard_enabled": "1", "antilink_enabled": "1"}
+        with patch.object(
+            self.module, "get_setting",
+            side_effect=lambda chat_id, key, default="0": settings.get(key, default),
+        ), patch.object(
+            self.module, "contains_link", return_value=True
+        ):
+            asyncio.run(self.handler("moderate_media")(message))
+        message.delete.assert_awaited_once()
+
+    def test_media_filter_exempts_group_admin(self):
+        message = self.make_moderation_message()
+        message.text = None
+        message.content_type = "photo"
+        message.photo = [SimpleNamespace(file_unique_id="photo-3")]
+        message.bot.get_chat_member.return_value = SimpleNamespace(status="administrator")
+        settings = {"guard_enabled": "1", "medialock_enabled": "1"}
+        with patch.object(
+            self.module, "get_setting",
+            side_effect=lambda chat_id, key, default="0": settings.get(key, default),
+        ):
+            asyncio.run(self.handler("moderate_media")(message))
+        message.delete.assert_not_awaited()
+
+    def test_media_antispam_uses_stable_media_fingerprint(self):
+        message = self.make_moderation_message()
+        message.text = None
+        message.caption = None
+        message.content_type = "photo"
+        message.photo = [SimpleNamespace(file_unique_id="photo-stable")]
+        message.bot.get_chat_member.return_value = SimpleNamespace(status="member")
+        settings = {"guard_enabled": "1", "antispam_enabled": "1"}
+        with patch.object(
+            self.module, "get_setting",
+            side_effect=lambda chat_id, key, default="0": settings.get(key, default),
+        ), patch.object(
+            self.module, "record_message", return_value="spam"
+        ) as record:
+            asyncio.run(self.handler("moderate_media")(message))
+        record.assert_called_once_with(-100123, 55, "[media:photo-stable]")
+        message.delete.assert_awaited_once()
 
 
 if __name__ == "__main__":
