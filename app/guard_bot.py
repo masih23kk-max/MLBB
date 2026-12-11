@@ -271,9 +271,13 @@ def safe_log_action(chat_id, actor_id, target_user_id, action, details=""):
         return False
 
 
-async def reply_moderation_completion(message, success_text, audit_saved):
+async def reply_moderation_completion(
+    message, success_text, audit_saved=True, warning_text=None
+):
     """Report the external action truthfully, including audit/reply failures."""
-    if not audit_saved:
+    if warning_text:
+        success_text += "\\n⚠️ " + warning_text
+    elif not audit_saved:
         success_text += (
             "\\n⚠️ عملیات انجام شد، اما ثبت گزارش مدیریتی در پایگاه‌داده ناموفق بود."
         )
@@ -810,8 +814,8 @@ def build_dispatcher(bot):
             if permissions_restored:
                 await reply_moderation_completion(
                     message,
-                    "دسترسی‌های قبلی کاربر بازگردانده شد، اما پاک‌سازی سابقه ذخیره‌شده در پایگاه‌داده ناموفق بود. دستور /unmute را بعداً دوباره اجرا کن.",
-                    False,
+                    "دسترسی‌های قبلی کاربر بازگردانده شد.",
+                    warning_text="پاک‌سازی سابقه ذخیره‌شده و ثبت گزارش مدیریتی در پایگاه‌داده ناموفق بود. دستور /unmute را بعداً دوباره اجرا کن.",
                 )
             else:
                 await message.reply("بازیابی امن دسترسی‌ها به‌دلیل خطای پایگاه‌داده انجام نشد.")
