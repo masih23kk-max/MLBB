@@ -205,6 +205,34 @@ async def verify_ban_state(bot, chat_id, user_id, expected_banned):
     return is_banned_group_member(member) is expected_banned
 
 
+async def verify_unmute_state(bot, chat_id, user_id, expected_permissions):
+    """Verify an ambiguous unmute against Telegram's current member state.
+
+    Returns True when the member is unrestricted or the exact saved permission
+    snapshot is present, False when Telegram reports a different state, and
+    None when the authoritative lookup itself is unavailable/incomplete.
+    """
+    try:
+        member = await bot.get_chat_member(chat_id, user_id)
+    except TelegramAPIError as exc:
+        logger.warning(
+            "Could not verify unmute state in chat %s for user %s: %s",
+            chat_id, user_id, exc,
+        )
+        return None
+
+    status = getattr(member, "status", None)
+    if status == "member":
+        return True
+    if status != "restricted" or not bool(getattr(member, "is_member", False)):
+        return False
+
+    actual = {key: getattr(member, key, None) for key in expected_permissions}
+    if any(type(value) is not bool for value in actual.values()):
+        return None
+    return actual == expected_permissions
+
+
 def is_active_group_member(member):
     """Return whether a Telegram chat-member record represents a present member."""
     if member.status == "member":
@@ -892,12 +920,49 @@ def build_dispatcher(bot):
                 )
             else:
                 await message.reply("بازیابی امن دسترسی‌ها به‌دلیل خطای پایگاه‌داده انجام نشد.")
-        except (BadRequest, TelegramAPIError) as exc:
-            logger.info("Unmute failed in chat %s for user %s: %s", message.chat.id, target.id, exc)
+        except BadRequest as exc:
+            logger.info("Unmute request rejected in chat %s for user %s: %s", message.chat.id, target.id, exc)
             if permissions_restored:
                 logger.warning("Unmute succeeded in chat %s for user %s but a follow-up Telegram request failed", message.chat.id, target.id)
                 return
-            await message.reply("رفع سکوت انجام نشد. دسترسی Restrict members ربات و وضعیت عضو را بررسی کن.")
+            await message.reply("تلگرام درخواست رفع سکوت را رد کرد؛ دسترسی Restrict members ربات و وضعیت عضو را بررسی کن.")
+        except TelegramAPIError as exc:
+            if permissions_restored:
+                logger.warning("Unmute succeeded in chat %s for user %s but confirmation handling failed: %s", message.chat.id, target.id, exc)
+                return
+            # A timeout may happen after Telegram applied the restored
+            # permissions. Verify the actual member state before reporting.
+            confirmed = await verify_unmute_state(
+                message.bot, message.chat.id, target.id, restored_permissions
+            )
+            if confirmed is True:
+                try:
+                    delete_mute_permissions(message.chat.id, target.id)
+                except sqlite3.Error:
+                    logger.exception(
+                        "Unmute was confirmed but snapshot cleanup failed in chat %s for user %s",
+                        message.chat.id, target.id,
+                    )
+                    await reply_moderation_completion(
+                        message,
+                        "رفع سکوت و بازگردانی دسترسی‌های قبلی تأیید شد.",
+                        warning_text="پاک‌سازی سابقه ذخیره‌شده ناموفق بود؛ دستور /unmute را بعداً دوباره اجرا کن.",
+                    )
+                    return
+                audit_saved = safe_log_action(
+                    message.chat.id, get_moderation_actor_id(message), target.id,
+                    "unmute", "restored_pre_mute_permissions; confirmed_after_ambiguous_response"
+                )
+                await reply_moderation_completion(
+                    message,
+                    "پاسخ اولیه تلگرام قطعی نبود، اما بازگردانی دسترسی‌های قبلی با بررسی مجدد تأیید شد.",
+                    audit_saved,
+                )
+            elif confirmed is False:
+                await message.reply("بررسی مجدد نشان می‌دهد دسترسی‌های قبلی هنوز کامل بازنگشته‌اند؛ سابقه امن حفظ شد و رفع سکوت کامل نشده است.")
+            else:
+                logger.warning("Unmute outcome remains unknown in chat %s for user %s: %s", message.chat.id, target.id, exc)
+                await message.reply("نتیجه رفع سکوت نامشخص است؛ سابقه دسترسی قبلی حفظ شده است. وضعیت عضو را در تلگرام بررسی کن و فعلاً دستور را پشت‌سرهم تکرار نکن.")
 
 
     @dispatcher.message_handler(commands=["ban"])
