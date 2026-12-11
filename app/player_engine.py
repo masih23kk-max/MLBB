@@ -7,7 +7,7 @@ and session strings must remain local and must never be committed.
 import inspect
 
 from app.media_source import validate_media_source
-from app.group_access import is_allowed_group
+from app.group_access_common import is_configured_group as is_allowed_group
 
 
 class PlayerEngineUnavailable(RuntimeError):
