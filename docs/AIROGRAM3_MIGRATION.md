@@ -88,8 +88,8 @@ MTProto/WebRTC engine remains a separate process in app/player_service.py.
 
 ## Latest CI validation
 
-Latest successful push run: **#1115**, head
-`2b21244ee7acab49926ec08a14838511d0583a9f`.
+Latest successful push run: **#1117**, head
+`f9d6867526a29fe7c708de7db1201e8653abef8b`.
 
 - Legacy regression suite: **541 tests passed, 126 version-gated skips** on
   both Python 3.8 and Python 3.11. This includes six deployment-template
@@ -101,7 +101,7 @@ Latest successful push run: **#1115**, head
   - **25** PLAYER Router tests
   - **7** PLAYER polling-lifecycle tests
 
-All four CI jobs in run #1115 completed successfully, including the production dependency audit (no known vulnerabilities). The shared database suite tests four concurrent schema initializers, and the new online-backup suite verifies committed WAL data, excludes uncommitted transactions, checks integrity/foreign keys, enforces private permissions, and refuses symlink destinations. Both Python regression suites passed. The GUARD v3 role-lookup checks now fail closed for unexpected exceptions as well as normal Telegram API exceptions; target-role verification follows the same fail-closed rule. The AST parity tests
+All four CI jobs in run #1117 completed successfully, including the production dependency audit (no known vulnerabilities). The shared database suite tests four concurrent schema initializers, and the new online-backup suite verifies committed WAL data, excludes uncommitted transactions, checks integrity/foreign keys, enforces private permissions, and refuses symlink destinations. Both Python regression suites passed. The GUARD v3 role-lookup checks now fail closed for unexpected exceptions as well as normal Telegram API exceptions; target-role verification follows the same fail-closed rule. The AST parity tests
 compare the full command inventories from the legacy GUARD/PLAYER modules
 with the isolated v3 Routers; the deployment tests verify the systemd entry
 points, process separation, sandboxing, and explicit VPS/network/backup gates.
