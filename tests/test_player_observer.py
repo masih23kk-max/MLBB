@@ -300,6 +300,74 @@ class ObserverFrameMonitorTests(unittest.TestCase):
         )))
 
 
+    def test_disconnect_invalidates_receive_health_and_participant_mapping(self):
+        monitor = ObserverFrameMonitor(-1001, player_user_id=9001, clock=lambda: 10.0)
+        monitor.set_participants([SimpleNamespace(user_id=9001, source=101)])
+        monitor.handle_update(None, SimpleNamespace(
+            chat_id=-1001, frames=[SimpleNamespace(ssrc=101, frame=b"before")]
+        ))
+        self.assertTrue(monitor.snapshot()["player_receiving"])
+
+        self.assertTrue(monitor.mark_disconnected())
+        state = monitor.snapshot(now=10.0)
+        self.assertFalse(state["connected"])
+        self.assertFalse(state["receiving"])
+        self.assertFalse(state["player_receiving"])
+        self.assertFalse(state["participant_mapping_valid"])
+        self.assertIsNone(state["last_frame_age_seconds"])
+        self.assertIsNone(state["last_player_frame_age_seconds"])
+        self.assertFalse(monitor.handle_update(None, SimpleNamespace(
+            chat_id=-1001, frames=[SimpleNamespace(ssrc=101, frame=b"offline")]
+        )))
+        self.assertFalse(monitor.mark_disconnected())
+
+    def test_reconnect_requires_fresh_snapshot_and_new_frames(self):
+        monitor = ObserverFrameMonitor(-1001, player_user_id=9001, clock=lambda: 20.0)
+        monitor.set_participants([SimpleNamespace(user_id=9001, source=101)])
+        monitor.handle_update(None, SimpleNamespace(
+            chat_id=-1001, frames=[SimpleNamespace(ssrc=101, frame=b"before")]
+        ))
+        monitor.mark_disconnected()
+        self.assertTrue(monitor.mark_connected())
+        state = monitor.snapshot(now=20.0)
+        self.assertTrue(state["connected"])
+        self.assertFalse(state["participant_mapping_valid"])
+        self.assertFalse(state["receiving"])
+        self.assertFalse(state["player_receiving"])
+        self.assertIsNone(state["last_frame_age_seconds"])
+        self.assertFalse(monitor.handle_update(None, SimpleNamespace(
+            chat_id=-1001, frames=[SimpleNamespace(ssrc=101, frame=b"stale-map")]
+        )))
+
+        monitor.begin_participant_snapshot()
+        monitor.set_participants([SimpleNamespace(user_id=9001, source=202)])
+        self.assertFalse(monitor.snapshot()["player_receiving"])
+        self.assertTrue(monitor.handle_update(None, SimpleNamespace(
+            chat_id=-1001, frames=[SimpleNamespace(ssrc=202, frame=b"after")]
+        )))
+        state = monitor.snapshot(now=20.0)
+        self.assertTrue(state["player_receiving"])
+        self.assertEqual(state["player_ssrc"], 202)
+        self.assertEqual(state["connection_generation"], 2)
+
+    def test_connection_generation_changes_only_on_state_transitions(self):
+        monitor = ObserverFrameMonitor(-1001)
+        self.assertEqual(monitor.snapshot()["connection_generation"], 0)
+        self.assertFalse(monitor.mark_connected())
+        self.assertTrue(monitor.mark_disconnected())
+        self.assertEqual(monitor.snapshot()["connection_generation"], 1)
+        self.assertFalse(monitor.mark_disconnected())
+        self.assertTrue(monitor.mark_connected())
+        self.assertEqual(monitor.snapshot()["connection_generation"], 2)
+
+    def test_snapshot_cannot_restore_mapping_while_disconnected(self):
+        monitor = ObserverFrameMonitor(-1001, player_user_id=9001)
+        monitor.mark_disconnected()
+        monitor.set_participants([SimpleNamespace(user_id=9001, source=101)])
+        self.assertFalse(monitor.participant_mapping_valid)
+        self.assertIsNone(monitor.snapshot()["player_ssrc"])
+
+
 class StartAudioObservationTests(unittest.IsolatedAsyncioTestCase):
     async def test_registers_handlers_and_seeds_participant_ssrcs(self):
         calls = Mock()
