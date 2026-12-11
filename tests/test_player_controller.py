@@ -131,6 +131,7 @@ class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
         self.calls.leave_call.side_effect = [RuntimeError("temporary"), None]
         await self.controller.reconcile_once()
         self.assertEqual(self.controller._observed[-1001], ("playing", 1))
+        self.controller._retry_after[-1001] = time.monotonic() - 1
         await self.controller.reconcile_once()
         self.assertEqual(self.controller._observed[-1001], ("idle", None))
         self.assertEqual(self.calls.leave_call.await_count, 2)
@@ -352,6 +353,7 @@ class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
             self.states = [state(chat_id=-1002)]
             await self.controller.reconcile_once()
             self.assertIn(-1002, self.controller._observed)
+            self.controller._retry_after[-1002] = time.monotonic() - 1
             await self.controller.reconcile_once()
         self.assertEqual(self.calls.leave_call.await_count, 2)
         self.assertNotIn(-1002, self.controller._observed)
