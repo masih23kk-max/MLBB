@@ -46,15 +46,20 @@ async def is_group_admin(message):
 def _truncate_telegram_title(value, max_utf16_units=120):
     """Normalize and bound an untrusted title by Telegram's UTF-16 text units."""
     title = " ".join(str(value).split())
+    total_units = sum(2 if ord(character) > 0xFFFF else 1 for character in title)
+    if total_units <= max_utf16_units:
+        return title
+
+    # Reserve one UTF-16 unit for the ellipsis when truncation is required.
     units = 0
     kept = []
     for character in title:
         character_units = 2 if ord(character) > 0xFFFF else 1
-        if units + character_units > max_utf16_units:
-            return "".join(kept) + "…"
+        if units + character_units > max_utf16_units - 1:
+            break
         kept.append(character)
         units += character_units
-    return title
+    return "".join(kept) + "…"
 
 
 def format_queue_item(index, item):
