@@ -230,10 +230,28 @@ class PlayerController:
         async with self._operation_lock:
             for chat_id, previous in list(self._observed.items()):
                 if previous[0] in ("playing", "paused"):
-                    try:
-                        await self.calls.leave_call(chat_id)
-                    except Exception:
-                        logger.exception("Could not leave group call %s on shutdown", chat_id)
+                    for attempt in range(3):
+                        try:
+                            await self.calls.leave_call(chat_id)
+                            if attempt:
+                                logger.info(
+                                    "PLAYER left group call %s after %s shutdown retries",
+                                    chat_id, attempt,
+                                )
+                            break
+                        except Exception:
+                            if attempt == 2:
+                                logger.exception(
+                                    "Could not leave group call %s after shutdown retries",
+                                    chat_id,
+                                )
+                            else:
+                                delay = 0.25 * (2 ** attempt)
+                                logger.warning(
+                                    "Shutdown leave failed for chat %s; retrying in %.2fs",
+                                    chat_id, delay, exc_info=True,
+                                )
+                                await asyncio.sleep(delay)
             self._observed.clear()
             self._started_at.clear()
             self._observed_volume.clear()
