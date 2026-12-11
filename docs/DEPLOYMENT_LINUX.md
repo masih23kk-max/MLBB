@@ -151,10 +151,37 @@ live under `/var/lib/mlbb`, a systemd-managed state directory with mode 0700.
 
   Keep backup copies encrypted and off-host as well; this command creates a
   consistent local backup but does not provide off-site retention or encryption.
-- Restrict PLAYER's outbound network access at the host firewall/container
-  boundary. Block loopback, private, link-local, and cloud-metadata destinations
-  to mitigate SSRF through media URLs. Application URL checks alone are not a
-  complete network sandbox.
+- **PLAYER media egress is a hard deployment blocker, not a completed
+  control.** `app.media_source.validate_media_source` rejects non-HTTP(S)
+  schemes, embedded credentials, local host suffixes, non-global literal IPs,
+  and several legacy IPv4 spellings. It does not resolve and pin DNS answers,
+  validate every redirect, or constrain the sockets opened by the native media
+  runtime. A hostname that resolves to a private address, a DNS-rebinding
+  answer, or a redirect to an internal endpoint can therefore bypass the
+  application-level URL check.
+- Do not treat `HTTP_PROXY` / `HTTPS_PROXY` environment variables as an
+  enforced boundary until the exact PyTgCalls/NTgCalls/FFmpeg build is proven
+  to honor them for every media request and redirect. Do not deploy by adding
+  a broad firewall deny rule to the shared PLAYER service: its Telethon
+  connection also needs Telegram connectivity, and static Telegram IP
+  allowlists can break as Telegram infrastructure changes.
+- Before PLAYER is enabled on a VPS, choose and verify an enforceable
+  architecture that separates untrusted media retrieval from Telegram MTProto
+  traffic (for example, a dedicated media-fetch worker behind a filtering
+  egress proxy, with only a controlled local handoff to the live-call engine).
+  If the selected media engine cannot use that handoff safely, use a
+  network-level policy with explicit, maintained Telegram connectivity and
+  media-egress rules. The chosen design must prevent direct media-fetch
+  bypass; a DNS preflight alone is insufficient.
+- The VPS acceptance test for this control must demonstrate all of the
+  following: public media URLs work; redirects to loopback/private/link-local
+  IPv4 and IPv6 are blocked; cloud metadata destinations are blocked; unusual
+  IPv4 forms are blocked; DNS answers changing between validation and connect
+  cannot reach internal addresses; direct outbound bypass is denied; and
+  Telegram bot polling plus Telethon group-call connectivity still work.
+  Capture the tested policy, host distribution, firewall/proxy version, and
+  media-engine version in the deployment record. Until these checks pass,
+  keep the PLAYER live-call service disabled.
 - Configure log retention and disk-space alerts. Do not log bot tokens,
   API hashes, session contents, or audio payloads.
 - These units are prepared launch configurations, not proof of deployment
