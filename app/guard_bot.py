@@ -608,6 +608,7 @@ def build_dispatcher(bot):
             await message.reply("مدت نامعتبر است. نمونه: /mute 10m یا /mute 1h30m (از ۱ دقیقه تا ۳۰ روز).")
             return
         snapshot_saved = False
+        restriction_applied = False
         try:
             target_member = await message.bot.get_chat_member(message.chat.id, target.id)
             if is_protected_moderation_target(target, get_moderation_actor_id(message), target_member):
@@ -643,25 +644,37 @@ def build_dispatcher(bot):
                 ),
                 until_date=until,
             )
+            restriction_applied = True
             safe_log_action(message.chat.id, get_moderation_actor_id(message), target.id,
                        "mute", "duration_seconds={}".format(seconds))
             await message.reply("{} به مدت {} بی‌صدا شد.".format(target.full_name, duration_text))
         except sqlite3.Error:
-            if snapshot_saved:
+            # Never discard a snapshot after Telegram has confirmed the mute.
+            # It is the only safe source for restoring the member's prior rights.
+            if snapshot_saved and not restriction_applied:
                 try:
                     delete_mute_permissions(message.chat.id, target.id)
                 except sqlite3.Error:
                     logger.exception("Could not roll back mute snapshot for chat %s user %s", message.chat.id, target.id)
             logger.exception("Could not save mute permission snapshot in chat %s", message.chat.id)
             await message.reply("ثبت امن وضعیت دسترسی کاربر انجام نشد؛ سکوت اعمال نشد.")
-        except (BadRequest, TelegramAPIError) as exc:
-            if snapshot_saved:
+        except BadRequest as exc:
+            # A Telegram BadRequest is a definitive rejection of the API call.
+            if snapshot_saved and not restriction_applied:
                 try:
                     delete_mute_permissions(message.chat.id, target.id)
                 except sqlite3.Error:
-                    logger.exception("Could not remove failed mute snapshot for chat %s user %s", message.chat.id, target.id)
-            logger.info("Mute failed in chat %s for user %s: %s", message.chat.id, target.id, exc)
-            await message.reply("عملیات سکوت انجام نشد. دسترسی Restrict members ربات و وضعیت عضو را بررسی کن.")
+                    logger.exception("Could not remove rejected mute snapshot for chat %s user %s", message.chat.id, target.id)
+            logger.info("Mute rejected in chat %s for user %s: %s", message.chat.id, target.id, exc)
+            await message.reply("عملیات سکوت از طرف تلگرام رد شد. دسترسی Restrict members ربات و وضعیت عضو را بررسی کن.")
+        except TelegramAPIError as exc:
+            # Network/server errors can be ambiguous: Telegram may have applied
+            # the restriction even if the response never reached this process.
+            # Keep the snapshot so an administrator can safely restore rights.
+            logger.warning("Mute outcome may be unknown in chat %s for user %s; keeping permission snapshot: %s", message.chat.id, target.id, exc)
+            await message.reply(
+                "پاسخ تلگرام قطعی نبود؛ سابقه دسترسی قبلی حفظ شد. وضعیت عضو را بررسی کن و اگر سکوت اعمال شده بود، /unmute را اجرا کن."
+            )
 
     @dispatcher.message_handler(commands=["unmute"])
     async def unmute_user(message: types.Message):
