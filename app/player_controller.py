@@ -78,6 +78,10 @@ class PlayerController:
                 logger.error("Ignoring playback state for non-authorized chat %s", chat_id)
                 previous = self._observed.get(chat_id)
                 if previous and previous[0] in ("playing", "paused"):
+                    retry_after = self._retry_after.get(chat_id)
+                    if retry_after is not None and time.monotonic() < retry_after:
+                        current_chat_ids.add(chat_id)
+                        continue
                     try:
                         await self.calls.leave_call(chat_id)
                     except Exception:
@@ -85,8 +89,10 @@ class PlayerController:
                             "Could not leave newly unauthorized group call %s; will retry",
                             chat_id,
                         )
+                        self._schedule_retry(chat_id)
                         current_chat_ids.add(chat_id)
                         continue
+                    self._clear_retry(chat_id)
                 self._observed.pop(chat_id, None)
                 self._started_at.pop(chat_id, None)
                 self._observed_volume.pop(chat_id, None)
@@ -137,6 +143,7 @@ class PlayerController:
                         self._observed_volume.pop(chat_id, None)
                     except Exception:
                         logger.exception("Could not leave group call %s; will retry", chat_id)
+                        self._schedule_retry(chat_id)
                         continue
                 if status in ("playing", "paused"):
                     volume = state.get("volume", 100)
@@ -155,10 +162,14 @@ class PlayerController:
         for chat_id, previous in list(self._observed.items()):
             if chat_id not in current_chat_ids:
                 if previous[0] in ("playing", "paused"):
+                    retry_after = self._retry_after.get(chat_id)
+                    if retry_after is not None and time.monotonic() < retry_after:
+                        continue
                     try:
                         await self.calls.leave_call(chat_id)
                     except Exception:
                         logger.exception("Could not leave removed group call %s; will retry", chat_id)
+                        self._schedule_retry(chat_id)
                         continue
                 self._observed.pop(chat_id, None)
                 self._started_at.pop(chat_id, None)
