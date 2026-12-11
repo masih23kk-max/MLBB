@@ -58,8 +58,9 @@ async def is_group_admin(message):
     # sender_chat equal to the group itself. A channel posting into the group
     # has its own chat ID and must never inherit admin privileges from a
     # compatibility from_user field.
-    if message.sender_chat:
-        return message.sender_chat.id == message.chat.id
+    sender_chat = getattr(message, "sender_chat", None)
+    if sender_chat:
+        return sender_chat.id == message.chat.id
 
     if not message.from_user:
         return False
