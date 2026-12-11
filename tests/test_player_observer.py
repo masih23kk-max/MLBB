@@ -106,10 +106,30 @@ class ObserverFrameMonitorTests(unittest.TestCase):
         self.assertFalse(stale["receiving"])
 
     def test_rejects_non_positive_stale_timeout(self):
-        for timeout in (0, -1, True, "5"):
+        for timeout in (0, -1, True, "5", float("nan"), float("inf")):
             with self.subTest(timeout=timeout):
                 with self.assertRaises(ValueError):
                     ObserverFrameMonitor(-1001, stale_after_seconds=timeout)
+
+    def test_ssrc_diagnostics_are_bounded_and_reject_invalid_values(self):
+        monitor = ObserverFrameMonitor(-1001)
+        frames = [
+            SimpleNamespace(ssrc=index, frame=b"metadata-only")
+            for index in range(1, 80)
+        ]
+        frames.extend([
+            SimpleNamespace(ssrc=0, frame=b"invalid"),
+            SimpleNamespace(ssrc=-1, frame=b"invalid"),
+            SimpleNamespace(ssrc=True, frame=b"invalid"),
+            SimpleNamespace(ssrc="88", frame=b"invalid"),
+        ])
+        monitor.handle_update(None, SimpleNamespace(
+            chat_id=-1001, frames=frames
+        ))
+        snapshot = monitor.snapshot()
+        self.assertEqual(len(snapshot["ssrcs"]), 64)
+        self.assertEqual(snapshot["ssrcs"], list(range(16, 80)))
+        self.assertEqual(snapshot["unmatched_frame_count"], 4)
 
     def test_ignores_other_chats_and_empty_frame_updates(self):
         monitor = ObserverFrameMonitor(-1001, clock=lambda: 1.0)
@@ -143,11 +163,11 @@ class ObserverFrameMonitorTests(unittest.TestCase):
         self.assertIsNone(monitor.snapshot()["player_ssrc"])
 
     def test_rejects_invalid_chat_id_and_player_id(self):
-        for chat_id in (True, " -1001", None):
+        for chat_id in (True, " -1001", None, 1001, 0):
             with self.subTest(chat_id=chat_id):
                 with self.assertRaises(ValueError):
                     ObserverFrameMonitor(chat_id)
-        for user_id in (True, "9001", None):
+        for user_id in (True, "9001", None, 0, -1):
             with self.subTest(user_id=user_id):
                 if user_id is None:
                     continue
