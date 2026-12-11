@@ -120,7 +120,7 @@ class AllowedGroupTests(unittest.TestCase):
         dispatcher.middleware.setup(group_access.AllowedGroupMiddleware())
         message = types.Message(
             message_id=1,
-            date=datetime.now(),
+            date=int(datetime.now().timestamp()),
             chat=types.Chat(id=-1009876543210, type="supergroup"),
             from_user=types.User(id=55, is_bot=False, first_name="Member"),
         )
