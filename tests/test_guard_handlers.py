@@ -220,7 +220,7 @@ class GuardHandlerTests(unittest.TestCase):
             )
             handler = next(
                 item.handler for item in dispatcher.message_handlers.handlers
-                if item.callback.__name__ == "new_members"
+                if item.handler.__name__ == "new_members"
             )
             human = SimpleNamespace(is_bot=False, full_name="Test User")
             bot_user = SimpleNamespace(is_bot=True, full_name="Another Bot")
@@ -239,8 +239,8 @@ class GuardHandlerTests(unittest.TestCase):
                 Bot(token="123456:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi")
             )
             handler = next(
-                item.callback for item in dispatcher.message_handlers.handlers
-                if item.callback.__name__ == "new_members"
+                item.handler for item in dispatcher.message_handlers.handlers
+                if item.handler.__name__ == "new_members"
             )
             message = self.make_message(
                 new_chat_members=[SimpleNamespace(is_bot=False, full_name="Test User")]
@@ -260,8 +260,8 @@ class GuardHandlerTests(unittest.TestCase):
                 Bot(token="123456:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi")
             )
             handler = next(
-                item.callback for item in dispatcher.message_handlers.handlers
-                if item.callback.__name__ == "toggle_settings"
+                item.handler for item in dispatcher.message_handlers.handlers
+                if item.handler.__name__ == "toggle_settings"
             )
             message = self.make_message()
             message.get_command = lambda: "/antilink_on@MLBBGuardBot"
