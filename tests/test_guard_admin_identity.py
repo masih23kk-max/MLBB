@@ -154,5 +154,22 @@ class GroupAdminIdentityTests(unittest.TestCase):
         asyncio.run(run())
 
 
+    def test_moderation_filter_skips_destructive_checks_when_admin_lookup_fails(self):
+        message = self.make_message(from_user=SimpleNamespace(id=55))
+        message.bot.get_chat_member.side_effect = guard_bot.TelegramAPIError(
+            "temporary Telegram outage"
+        )
+
+        async def run():
+            # Deliberate safety trade-off: command authorization fails closed,
+            # while automatic moderation avoids deleting an administrator's
+            # messages when Telegram cannot verify the sender's role.
+            result = await guard_bot.is_sender_admin(message)
+            self.assertTrue(result)
+            message.bot.get_chat_member.assert_awaited_once_with(-100123, 55)
+
+        asyncio.run(run())
+
+
 if __name__ == "__main__":
     unittest.main()
