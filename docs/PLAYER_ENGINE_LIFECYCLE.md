@@ -56,7 +56,7 @@ the source revision used for the pinned 3.0.1 release.
   when the incoming SSRC maps to the configured Telegram user ID. The monitor
   retains only counters, monotonic timestamps, and a bounded rolling window of
   at most 64 SSRC identifiers; it never retains or logs audio payloads. It ignores updates for other chats and
-  exposes metadata-only health snapshots with a configurable five-second default freshness window; old frames stop counting as healthy. This is an acceptance-test building
+  exposes metadata-only health snapshots with a configurable five-second default freshness window; old frames stop counting as healthy. The monitor also tracks connection generations: disconnect immediately invalidates receive health and participant ownership, and reconnect remains unhealthy until a fresh participant snapshot and new correlated frames arrive. The CLI exits fail-closed on transport loss rather than claiming that PyTgCalls' active call survived or attempting an unsafe in-place media restart. This is an acceptance-test building
   block, not a production watchdog: missed participant updates can leave the
   cache stale, observer credentials/process lifecycle are not managed, and no
   automatic restart is triggered. Use a dedicated test group with only PLAYER
