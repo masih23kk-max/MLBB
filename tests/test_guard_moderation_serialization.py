@@ -103,6 +103,40 @@ class ModerationSerializationTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_cancelled_waiter_releases_its_lock_reference(self):
+        async def scenario():
+            first_started = asyncio.Event()
+            release_first = asyncio.Event()
+            cancelled_started = asyncio.Event()
+
+            @serialize_target_moderation
+            async def operation(message):
+                if message.chat.id == -1001:
+                    first_started.set()
+                    await release_first.wait()
+                else:
+                    cancelled_started.set()
+
+            first = asyncio.create_task(operation(self.message(-1001, 77)))
+            await first_started.wait()
+            waiting = asyncio.create_task(operation(self.message(-1001, 77)))
+            await asyncio.sleep(0)
+            entry = _moderation_target_locks[(-1001, 77)]
+            self.assertEqual(entry["users"], 2)
+
+            waiting.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await waiting
+            self.assertEqual(entry["users"], 1)
+            self.assertIs(_moderation_target_locks[(-1001, 77)], entry)
+
+            release_first.set()
+            await first
+            self.assertEqual(_moderation_target_locks, {})
+            self.assertFalse(cancelled_started.is_set())
+
+        asyncio.run(scenario())
+
 
 if __name__ == "__main__":
     unittest.main()
