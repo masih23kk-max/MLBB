@@ -140,16 +140,23 @@ class PlayerServiceTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             session_file = Path(temp_dir) / "mlbb_player.session"
             client = Mock()
+            observed_modes = []
             async def create_session():
                 session_file.write_text("sensitive session", encoding="utf-8")
+                observed_modes.append(stat.S_IMODE(session_file.stat().st_mode))
             client.start = AsyncMock(side_effect=create_session)
             client.disconnect = AsyncMock()
             client.session = SimpleNamespace(filename=str(session_file))
             calls = Mock()
             calls.start = AsyncMock()
 
-            await run_service(client, calls, AsyncMock())
+            previous_umask = os.umask(0)
+            try:
+                await run_service(client, calls, AsyncMock())
+            finally:
+                os.umask(previous_umask)
 
+            self.assertEqual(observed_modes, [0o600])
             self.assertEqual(stat.S_IMODE(session_file.stat().st_mode), 0o600)
             client.disconnect.assert_awaited_once_with()
 
