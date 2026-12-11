@@ -1094,6 +1094,15 @@ class GuardRouterV3Tests(unittest.TestCase):
         message.delete.assert_awaited_once()
         audit.assert_called_once_with(-100123, 999, 55, "delete_blocked_word", "matched=blocked")
 
+    def test_moderation_identity_returns_unknown_on_admin_lookup_failure(self):
+        class TelegramUnavailable(Exception):
+            pass
+        message = self.make_moderation_message("blocked phrase")
+        message.bot.get_chat_member.side_effect = TelegramUnavailable("offline")
+        with patch.object(self.module, "TelegramAPIError", TelegramUnavailable):
+            result = asyncio.run(self.module._is_sender_admin(message))
+        self.assertIsNone(result)
+
     def test_text_filter_skips_messages_when_admin_lookup_fails(self):
         class TelegramUnavailable(Exception):
             pass
