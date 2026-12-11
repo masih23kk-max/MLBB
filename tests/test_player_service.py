@@ -102,6 +102,22 @@ class PlayerServiceTests(unittest.IsolatedAsyncioTestCase):
 
         controller.reconcile_once.assert_not_awaited()
 
+    async def test_connection_monitor_failure_stops_service_and_cleans_up(self):
+        client = Mock()
+        client.start = AsyncMock()
+        client.disconnect = AsyncMock()
+        client.is_connected = Mock(side_effect=RuntimeError("monitor failed"))
+        calls = Mock()
+        calls.start = AsyncMock()
+
+        async def keep_waiting():
+            await asyncio.Event().wait()
+
+        with self.assertRaisesRegex(RuntimeError, "monitor failed"):
+            await run_service(client, calls, keep_waiting)
+
+        client.disconnect.assert_awaited_once_with()
+
     async def test_run_service_starts_and_cleans_up_in_order(self):
         client = Mock()
         client.start = AsyncMock()
