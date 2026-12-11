@@ -46,7 +46,7 @@ class GuardRouterV3Tests(unittest.TestCase):
         dispatcher.include_router(self.router)
         self.assertIs(self.router.parent_router, dispatcher)
         self.assertEqual(self.router.name, "mlbb_guard")
-        self.assertEqual(len(self.router.message.handlers), 6)
+        self.assertEqual(len(self.router.message.handlers), 7)
 
     def test_start_help_handler_preserves_existing_help_response(self):
         from app.guard_router_v3 import GUARD_HELP_TEXT
@@ -273,6 +273,120 @@ class GuardRouterV3Tests(unittest.TestCase):
         set_setting.assert_called_once_with(-100123, "adfilter_enabled", "0")
         log.assert_called_once()
         self.assertIn("تغییر کرد، اما ثبت گزارش", message.answer.await_args.args[0])
+
+
+    def test_addword_persists_group_word_and_audits_actor(self):
+        message = self.make_message()
+        message.text = "/addword تبلیغ مزاحم"
+        with patch.object(self.module, "ensure_group"), patch.object(
+            self.module, "add_blocked_word", return_value=True
+        ) as add, patch.object(self.module, "log_action") as log:
+            asyncio.run(self.handler("manage_blocked_words")(message))
+        add.assert_called_once_with(-100123, "تبلیغ مزاحم", 55)
+        log.assert_called_once_with(
+            -100123, 55, None, "add_blocked_word", "تبلیغ مزاحم"
+        )
+        self.assertIn("اضافه شد", message.answer.await_args.args[0])
+
+    def test_delword_removes_word_and_audits_actor(self):
+        message = self.make_message()
+        message.text = "/delword واژه"
+        with patch.object(self.module, "ensure_group"), patch.object(
+            self.module, "remove_blocked_word", return_value=True
+        ) as remove, patch.object(self.module, "log_action") as log:
+            asyncio.run(self.handler("manage_blocked_words")(message))
+        remove.assert_called_once_with(-100123, "واژه")
+        log.assert_called_once_with(
+            -100123, 55, None, "remove_blocked_word", "واژه"
+        )
+        self.assertIn("حذف شد", message.answer.await_args.args[0])
+
+    def test_addword_records_anonymous_group_identity(self):
+        message = self.make_message(sender_chat=SimpleNamespace(id=-100123))
+        message.text = "/addword واژه"
+        with patch.object(self.module, "ensure_group"), patch.object(
+            self.module, "add_blocked_word", return_value=True
+        ) as add, patch.object(self.module, "log_action") as log:
+            asyncio.run(self.handler("manage_blocked_words")(message))
+        self.assertEqual(add.call_args.args[2], -100123)
+        self.assertEqual(log.call_args.args[1], -100123)
+
+    def test_words_lists_only_current_group_words(self):
+        message = self.make_message()
+        message.text = "/words@MLBBGuardBot"
+        with patch.object(self.module, "ensure_group"), patch.object(
+            self.module, "list_blocked_words", return_value=["تبلیغ", "اسپم"]
+        ) as list_words:
+            asyncio.run(self.handler("manage_blocked_words")(message))
+        list_words.assert_called_once_with(-100123, limit=1000)
+        response = message.answer.await_args.args[0]
+        self.assertIn("تبلیغ", response)
+        self.assertIn("اسپم", response)
+
+    def test_words_empty_list_has_clear_response(self):
+        message = self.make_message()
+        message.text = "/words"
+        with patch.object(self.module, "ensure_group"), patch.object(
+            self.module, "list_blocked_words", return_value=[]
+        ):
+            asyncio.run(self.handler("manage_blocked_words")(message))
+        self.assertIn("خالی است", message.answer.await_args.args[0])
+
+    def test_addword_rejects_empty_or_overlong_input(self):
+        for command in ("/addword", "/addword " + ("x" * 61)):
+            message = self.make_message()
+            message.text = command
+            with patch.object(self.module, "ensure_group"), patch.object(
+                self.module, "add_blocked_word"
+            ) as add:
+                asyncio.run(self.handler("manage_blocked_words")(message))
+            add.assert_not_called()
+            self.assertIn("تا ۶۰ نویسه", message.answer.await_args.args[0])
+
+    def test_addword_duplicate_does_not_claim_success_or_audit(self):
+        message = self.make_message()
+        message.text = "/addword duplicate"
+        with patch.object(self.module, "ensure_group"), patch.object(
+            self.module, "add_blocked_word", return_value=False
+        ), patch.object(self.module, "log_action") as log:
+            asyncio.run(self.handler("manage_blocked_words")(message))
+        log.assert_not_called()
+        self.assertIn("قبلاً ثبت شده", message.answer.await_args.args[0])
+
+    def test_non_admin_cannot_mutate_blocked_words(self):
+        message = self.make_message()
+        message.text = "/addword restricted"
+        message.bot.get_chat_member.return_value = SimpleNamespace(status="member")
+        with patch.object(self.module, "add_blocked_word") as add, patch.object(
+            self.module, "remove_blocked_word"
+        ) as remove:
+            asyncio.run(self.handler("manage_blocked_words")(message))
+        add.assert_not_called()
+        remove.assert_not_called()
+
+    def test_blocked_word_audit_failure_is_reported_after_successful_change(self):
+        import sqlite3
+        message = self.make_message()
+        message.text = "/addword audit-fail"
+        with patch.object(self.module, "ensure_group"), patch.object(
+            self.module, "add_blocked_word", return_value=True
+        ), patch.object(
+            self.module, "log_action",
+            side_effect=sqlite3.OperationalError("offline"),
+        ):
+            asyncio.run(self.handler("manage_blocked_words")(message))
+        response = message.answer.await_args.args[0]
+        self.assertIn("اضافه شد", response)
+        self.assertIn("ثبت گزارش مدیریتی", response)
+
+    def test_format_blocked_words_is_single_line_per_entry_and_utf16_bounded(self):
+        result = self.module.format_blocked_words([
+            "first\nsecond",
+            "😀" * 100,
+            "third",
+        ])
+        self.assertNotIn("first\nsecond", result)
+        self.assertLessEqual(len(result.encode("utf-16-le")) // 2, 3500)
 
 
 if __name__ == "__main__":
