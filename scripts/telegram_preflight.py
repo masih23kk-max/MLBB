@@ -14,7 +14,11 @@ logger = logging.getLogger(__name__)
 
 def _guard_permission_errors(member):
     errors = []
-    if getattr(member, "status", None) not in ("administrator", "creator"):
+    status = getattr(member, "status", None)
+    if status == "creator":
+        # Group owners have every administrative permission implicitly.
+        return errors
+    if status != "administrator":
         errors.append("GUARD bot must be a group administrator.")
         return errors
     for permission in ("can_delete_messages", "can_restrict_members"):
