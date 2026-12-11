@@ -51,10 +51,16 @@ def _valid_mute_permissions(value):
 
 def ensure_group(chat_id, title):
     with get_connection() as connection:
+        normalized_title = title or ""
         connection.execute(
-            "INSERT INTO groups (chat_id, title) VALUES (?, ?) "
-            "ON CONFLICT(chat_id) DO UPDATE SET title = excluded.title",
-            (chat_id, title or ""),
+            "INSERT OR IGNORE INTO groups (chat_id, title) VALUES (?, ?)",
+            (chat_id, normalized_title),
+        )
+        # Group metadata is encountered on every message. Avoid turning every
+        # incoming update into a SQLite write when the title has not changed.
+        connection.execute(
+            "UPDATE groups SET title = ? WHERE chat_id = ? AND title IS NOT ?",
+            (normalized_title, chat_id, normalized_title),
         )
         for key, value in DEFAULT_SETTINGS.items():
             connection.execute(
