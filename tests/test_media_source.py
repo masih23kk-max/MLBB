@@ -34,6 +34,11 @@ class MediaSourceTests(unittest.TestCase):
             "http://0177.0.0.1/audio",
             "http://127.1/audio",
             "http://3232235777/audio",
+            # Unicode full-stop variants normalize to ASCII dots under IDNA.
+            "http://localhost\u3002/audio",
+            "http://localhost\uff0e/audio",
+            "http://127.0.0.1\u3002/audio",
+            "http://service.localhost\u3002/audio",
         ):
             with self.subTest(source=source):
                 with self.assertRaises(ValueError):
