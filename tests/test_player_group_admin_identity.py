@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, patch
 
 from aiogram.utils.exceptions import TelegramAPIError
 
-from app import player_bot
+from app import group_access, player_bot
 
 
 class PlayerGroupAdminIdentityTests(unittest.TestCase):
@@ -28,7 +28,7 @@ class PlayerGroupAdminIdentityTests(unittest.TestCase):
             sender_chat=SimpleNamespace(id=-1001),
             from_user=None,
         )
-        with patch.object(player_bot, "ALLOWED_GROUP_IDS", frozenset({-1001})):
+        with patch.object(group_access, "ALLOWED_GROUP_IDS", frozenset({-1001})):
             self.assertTrue(asyncio.run(player_bot.is_group_admin(message)))
         message.sender_chat.id = -2002
         with patch.object(player_bot, "ALLOWED_GROUP_IDS", frozenset({-1001})):
