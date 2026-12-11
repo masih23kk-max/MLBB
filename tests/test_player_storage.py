@@ -32,6 +32,25 @@ class PlayerStorageTests(unittest.TestCase):
         database.DATABASE_PATH = self.original_path
         self.temp_dir.cleanup()
 
+    def test_group_queue_limit_is_enforced(self):
+        with patch.object(player_storage, "MAX_QUEUE_ITEMS_PER_GROUP", 2):
+            player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/a.mp3", "One")
+            player_storage.enqueue(-1001, 20, "audio", "https://media.example.test/b.mp3", "Two")
+            with self.assertRaisesRegex(ValueError, "صف گروه پر است"):
+                player_storage.enqueue(-1001, 30, "audio", "https://media.example.test/c.mp3", "Three")
+        self.assertEqual(len(player_storage.get_queue(-1001)), 2)
+
+    def test_requester_queue_limit_is_enforced_without_blocking_other_members(self):
+        with patch.object(player_storage, "MAX_QUEUE_ITEMS_PER_REQUESTER", 1):
+            player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/a.mp3", "One")
+            player_storage.enqueue(-1001, 20, "audio", "https://media.example.test/b.mp3", "Two")
+            with self.assertRaisesRegex(ValueError, "هر عضو حداکثر"):
+                player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/c.mp3", "Three")
+        self.assertEqual(
+            [item["requested_by"] for item in player_storage.get_queue(-1001)],
+            [10, 20],
+        )
+
     def test_group_volume_defaults_and_is_isolated(self):
         self.assertEqual(player_storage.get_volume(-1001), 100)
         self.assertEqual(player_storage.set_volume(-1001, 70), 70)
