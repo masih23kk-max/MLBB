@@ -43,6 +43,12 @@ async def is_group_admin(message):
         return False
 
 
+def format_queue_item(index, item):
+    """Format a public queue line without exposing requester IDs or source URLs."""
+    media_label = "صوت" if item["media_type"] == "audio" else "ویدئو"
+    return "{}. [{}] {}".format(index, media_label, item["title"])
+
+
 async def require_group_admin(message):
     if not message.chat or not is_allowed_group(message.chat.id):
         return False
@@ -134,9 +140,7 @@ def build_dispatcher(bot):
             await message.reply("صف این گروه خالی است.")
             return
         lines = [
-            "{}. [{}] {} (درخواست‌دهنده: {})".format(
-                index, item["media_type"], item["title"], item["requested_by"]
-            )
+            format_queue_item(index, item)
             for index, item in enumerate(items, 1)
         ]
         await message.reply("صف پخش این گروه:\n" + "\n".join(lines))
