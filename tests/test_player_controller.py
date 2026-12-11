@@ -54,6 +54,7 @@ class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
         self.calls.play.side_effect = [RuntimeError("temporary failure"), None]
         await self.controller.reconcile_once()
         self.assertNotIn(-1001, self.controller._observed)
+        self.controller._retry_after[-1001] = time.monotonic() - 1
         await self.controller.reconcile_once()
         self.assertEqual(self.calls.play.await_count, 2)
         self.assertEqual(self.controller._observed[-1001], ("playing", 1))
@@ -101,6 +102,7 @@ class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
         await self.controller.reconcile_once()
         self.assertEqual(self.calls.play.await_count, 1)
         self.assertEqual(self.controller._observed[-1001], ("playing", 1))
+        self.controller._retry_after[-1001] = time.monotonic() - 1
 
         await self.controller.reconcile_once()
         self.assertEqual(self.calls.play.await_count, 1)
