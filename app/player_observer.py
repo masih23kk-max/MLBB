@@ -52,6 +52,20 @@ class ObserverFrameMonitor:
         self._participant_snapshot_loaded = False
         self._participant_events = []
         self.max_buffered_participant_events = 256
+        self._participant_events_overflowed = False
+        self._participant_mapping_valid = False
+
+    @property
+    def participant_mapping_valid(self):
+        """Whether participant-to-SSRC ownership is safe to use."""
+        return self._participant_mapping_valid
+
+    def begin_participant_snapshot(self):
+        """Start a fresh authoritative snapshot and buffer concurrent events."""
+        self._participant_snapshot_loaded = False
+        self._participant_events = []
+        self._participant_events_overflowed = False
+        self._participant_mapping_valid = False
 
     def set_participants(self, participants):
         """Replace the SSRC ownership map from a fresh participant snapshot.
@@ -63,18 +77,23 @@ class ObserverFrameMonitor:
         """
         self._ssrc_to_user.clear()
         self._user_to_ssrc.clear()
+        if self._participant_events_overflowed:
+            # We lost event ordering information. An old snapshot plus a
+            # truncated event buffer cannot establish authoritative ownership.
+            self._participant_events.clear()
+            self._participant_snapshot_loaded = True
+            self._participant_mapping_valid = False
+            return
         for participant in participants or []:
             self.update_participant(participant, joined=True)
         # Participant callbacks may arrive while get_participants() is
         # awaiting its network response. Replay those newer events after the
         # snapshot so the response cannot overwrite a join/leave/source change.
         for user_id, source, joined in self._participant_events:
-            self.update_participant(
-                type("Participant", (), {"user_id": user_id, "source": source})(),
-                joined=joined,
-            )
+            self._apply_participant_update(user_id, source, joined)
         self._participant_events.clear()
         self._participant_snapshot_loaded = True
+        self._participant_mapping_valid = True
 
     def update_participant(self, participant, joined=True):
         """Update the public participant.source (audio SSRC) ownership map."""
@@ -87,19 +106,22 @@ class ObserverFrameMonitor:
         ):
             return False
 
+        self._apply_participant_update(user_id, source, joined)
+        return True
+
+    def _apply_participant_update(self, user_id, source, joined):
         old_source = self._user_to_ssrc.pop(user_id, None)
         if old_source is not None:
             self._ssrc_to_user.pop(old_source, None)
 
         if not joined or not isinstance(source, int) or isinstance(source, bool) or source <= 0:
-            return True
+            return
 
         previous_user = self._ssrc_to_user.get(source)
         if previous_user is not None:
             self._user_to_ssrc.pop(previous_user, None)
         self._ssrc_to_user[source] = user_id
         self._user_to_ssrc[user_id] = source
-        return True
 
     def handle_participant_update(self, _engine, update):
         """Consume JOINED/UPDATED/LEFT/KICKED participant notifications."""
@@ -127,9 +149,14 @@ class ObserverFrameMonitor:
                 and not isinstance(user_id, bool)
                 and user_id > 0
             ):
-                self._participant_events.append((user_id, source, not removed))
-                if len(self._participant_events) > self.max_buffered_participant_events:
-                    self._participant_events.pop(0)
+                if not self._participant_events_overflowed:
+                    if len(self._participant_events) >= self.max_buffered_participant_events:
+                        self._participant_events.clear()
+                        self._participant_events_overflowed = True
+                    else:
+                        self._participant_events.append(
+                            (user_id, source, not removed)
+                        )
             return True
         return self.update_participant(participant, joined=not removed)
 
@@ -142,6 +169,9 @@ class ObserverFrameMonitor:
             return False
         now = self._clock()
         accepted = 0
+        if self.player_user_id is not None and not self._participant_mapping_valid:
+            self.unmatched_frame_count += len(frames)
+            return False
         for frame in frames:
             ssrc = getattr(frame, "ssrc", None)
             if ssrc is None:
@@ -186,6 +216,7 @@ class ObserverFrameMonitor:
         return {
             "chat_id": self.chat_id,
             "player_user_id": self.player_user_id,
+            "participant_mapping_valid": self._participant_mapping_valid,
             "frame_count": self.frame_count,
             "player_frame_count": self.player_frame_count,
             "unmatched_frame_count": self.unmatched_frame_count,
@@ -201,6 +232,7 @@ class ObserverFrameMonitor:
             ),
             "player_receiving": (
                 self.player_user_id is not None
+                and self._participant_mapping_valid
                 and self.player_frame_count > 0
                 and player_age is not None
                 and player_age <= self.stale_after_seconds
@@ -260,6 +292,7 @@ async def start_audio_observation(
         ) from exc
     register_observer_frame_handler(calls, monitor)
     await calls.record(chat_id, RecordStream(audio=True))
+    monitor.begin_participant_snapshot()
     participants = await calls.get_participants(chat_id)
     monitor.set_participants(participants)
     return monitor
