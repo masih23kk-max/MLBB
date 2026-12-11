@@ -2,7 +2,9 @@
 
 These templates prepare MLBB for a later VPS installation. They do not replace
 the live Telegram acceptance test, network-policy validation, or a real backup
-and restore exercise.
+and restore exercise. **Do not enable or start these units yet:** the aiogram 3
+routers and polling lifecycles are still isolated from the production launchers;
+the migration parity gate and VPS acceptance plan must pass first.
 
 ## Runtime layout
 
@@ -58,8 +60,10 @@ live under `/var/lib/mlbb`, a systemd-managed state directory with mode 0700.
    sudo systemctl daemon-reload
    ```
 
-7. Enable GUARD and PLAYER's queue bot first. Enable the live-call service
-   only after its credentials and separate Telegram account have been prepared:
+7. Only after the aiogram 3 migration acceptance gate is explicitly cleared,
+   enable GUARD and PLAYER's queue bot. Enable the live-call service only after
+   its credentials and separate Telegram account have been prepared. Do not
+   run these commands before that approval:
 
    ```bash
    sudo systemctl enable --now mlbb-guard.service
@@ -113,8 +117,9 @@ live under `/var/lib/mlbb`, a systemd-managed state directory with mode 0700.
   complete network sandbox.
 - Configure log retention and disk-space alerts. Do not log bot tokens,
   API hashes, session contents, or audio payloads.
-- These units are templates, not proof of deployment readiness. VPS acceptance
-  still needs controlled tests for group onboarding, moderation permissions,
-  queue commands, audio/video playback, pause/resume/skip, call closure,
-  Telegram reconnect, process restart, database persistence, and backup
-  restoration.
+- These units are templates, not proof of deployment readiness. The v3 entry
+  points currently have isolated router and mocked lifecycle tests; they are
+  not yet the production launchers. After the parity gate, VPS acceptance still
+  needs controlled tests for group onboarding, moderation permissions, queue
+  commands, audio/video playback, pause/resume/skip, call closure, Telegram
+  reconnect, process restart, database persistence, and backup restoration.
