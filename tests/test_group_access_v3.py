@@ -1,6 +1,7 @@
 """Contract tests for the isolated aiogram 3 group-access adapter."""
 import asyncio
 import unittest
+import aiogram
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -40,6 +41,10 @@ class AllowedGroupMiddlewareV3Tests(unittest.TestCase):
             result = asyncio.run(self.middleware(handler, event, data))
         return result, called
 
+    @unittest.skipUnless(
+        aiogram.__version__.split(".", 1)[0] == "3",
+        "Dispatcher registration is exercised in the isolated aiogram 3 CI job",
+    )
     def test_middleware_registers_on_real_aiogram3_dispatcher(self):
         from aiogram import Dispatcher
 
