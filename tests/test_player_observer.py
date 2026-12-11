@@ -66,6 +66,46 @@ class ObserverFrameMonitorTests(unittest.TestCase):
         self.assertEqual(snapshot["last_player_frame_age_seconds"], 2.0)
         self.assertTrue(snapshot["player_receiving"])
 
+    def test_fresh_participant_snapshot_replaces_stale_ssrc_ownership(self):
+        monitor = ObserverFrameMonitor(-1001, player_user_id=9001)
+        monitor.set_participants([
+            SimpleNamespace(user_id=9001, source=101),
+            SimpleNamespace(user_id=9002, source=202),
+        ])
+
+        monitor.set_participants([
+            SimpleNamespace(user_id=9001, source=303),
+        ])
+
+        self.assertEqual(monitor.snapshot()["player_ssrc"], 303)
+        self.assertFalse(monitor.handle_update(None, SimpleNamespace(
+            chat_id=-1001,
+            frames=[SimpleNamespace(ssrc=101, frame=b"stale-player")],
+        )))
+        self.assertFalse(monitor.handle_update(None, SimpleNamespace(
+            chat_id=-1001,
+            frames=[SimpleNamespace(ssrc=202, frame=b"departed-user")],
+        )))
+        self.assertTrue(monitor.handle_update(None, SimpleNamespace(
+            chat_id=-1001,
+            frames=[SimpleNamespace(ssrc=303, frame=b"current-player")],
+        )))
+        self.assertEqual(monitor.snapshot()["player_frame_count"], 1)
+
+    def test_duplicate_ssrc_is_owned_only_by_latest_participant(self):
+        monitor = ObserverFrameMonitor(-1001, player_user_id=9001)
+        monitor.set_participants([
+            SimpleNamespace(user_id=9001, source=101),
+            SimpleNamespace(user_id=9002, source=101),
+        ])
+
+        self.assertIsNone(monitor.snapshot()["player_ssrc"])
+        self.assertFalse(monitor.handle_update(None, SimpleNamespace(
+            chat_id=-1001,
+            frames=[SimpleNamespace(ssrc=101, frame=b"ambiguous")],
+        )))
+        self.assertEqual(monitor.snapshot()["player_frame_count"], 0)
+
     def test_participant_source_change_and_departure_update_mapping(self):
         monitor = ObserverFrameMonitor(-1001, player_user_id=9001)
         monitor.set_participants([
