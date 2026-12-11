@@ -670,5 +670,151 @@ class GuardRouterV3Tests(unittest.TestCase):
         self.assertIn("روی پیام عضو ریپلای", message.answer.await_args.args[0])
 
 
+    def test_ban_active_member_and_audits_group_action(self):
+        message = self.make_message()
+        message.text = "/ban"
+        self.add_target_reply(message)
+        message.bot.get_chat_member = AsyncMock(
+            return_value=SimpleNamespace(status="member")
+        )
+        message.bot.ban_chat_member = AsyncMock(return_value=True)
+        with patch.object(self.module, "is_group_admin", new=AsyncMock(return_value=True)), patch.object(
+            self.module, "log_action"
+        ) as log:
+            asyncio.run(self.handler("ban_user")(message))
+        message.bot.ban_chat_member.assert_awaited_once_with(
+            -100123, 88, revoke_messages=False
+        )
+        log.assert_called_once_with(-100123, 55, 88, "ban", "permanent")
+        self.assertIn("از گروه مسدود شد", message.answer.await_args.args[0])
+
+    def test_ban_rejects_admin_and_inactive_targets(self):
+        for status, expected in (
+            ("administrator", "مدیران گروه"),
+            ("left", "عضو فعال گروه نیست"),
+        ):
+            message = self.make_message()
+            message.text = "/ban"
+            self.add_target_reply(message)
+            message.bot.get_chat_member = AsyncMock(
+                return_value=SimpleNamespace(status=status)
+            )
+            message.bot.ban_chat_member = AsyncMock()
+            with patch.object(self.module, "is_group_admin", new=AsyncMock(return_value=True)):
+                asyncio.run(self.handler("ban_user")(message))
+            message.bot.ban_chat_member.assert_not_awaited()
+            self.assertIn(expected, message.answer.await_args.args[0])
+
+    def test_ban_does_not_repeat_ambiguous_request_when_postcondition_is_confirmed(self):
+        class TelegramUnavailable(Exception):
+            pass
+        message = self.make_message()
+        message.text = "/ban"
+        self.add_target_reply(message)
+        message.bot.get_chat_member = AsyncMock(side_effect=[
+            SimpleNamespace(status="member"),
+            SimpleNamespace(status="kicked"),
+        ])
+        message.bot.ban_chat_member = AsyncMock(
+            side_effect=TelegramUnavailable("timeout")
+        )
+        with patch.object(self.module, "is_group_admin", new=AsyncMock(return_value=True)), patch.object(
+            self.module, "TelegramAPIError", TelegramUnavailable
+        ), patch.object(self.module, "log_action") as log:
+            asyncio.run(self.handler("ban_user")(message))
+        message.bot.ban_chat_member.assert_awaited_once()
+        log.assert_called_once_with(
+            -100123, 55, 88, "ban",
+            "permanent; confirmed_after_ambiguous_response",
+        )
+        self.assertIn("تأیید شد", message.answer.await_args.args[0])
+
+    def test_ban_reports_unknown_outcome_without_claiming_success(self):
+        class TelegramUnavailable(Exception):
+            pass
+        message = self.make_message()
+        message.text = "/ban"
+        self.add_target_reply(message)
+        message.bot.get_chat_member = AsyncMock(side_effect=[
+            SimpleNamespace(status="member"),
+            TelegramUnavailable("verify timeout"),
+        ])
+        message.bot.ban_chat_member = AsyncMock(
+            side_effect=TelegramUnavailable("request timeout")
+        )
+        with patch.object(self.module, "is_group_admin", new=AsyncMock(return_value=True)), patch.object(
+            self.module, "TelegramAPIError", TelegramUnavailable
+        ):
+            asyncio.run(self.handler("ban_user")(message))
+        self.assertIn("نامشخص است", message.answer.await_args.args[0])
+        self.assertNotIn("مسدود شد", message.answer.await_args.args[0])
+
+    def test_unban_requires_banned_target_and_restores_access(self):
+        message = self.make_message()
+        message.text = "/unban"
+        self.add_target_reply(message)
+        message.bot.get_chat_member = AsyncMock(
+            return_value=SimpleNamespace(status="kicked")
+        )
+        message.bot.unban_chat_member = AsyncMock(return_value=True)
+        with patch.object(self.module, "is_group_admin", new=AsyncMock(return_value=True)), patch.object(
+            self.module, "log_action"
+        ) as log:
+            asyncio.run(self.handler("unban_user")(message))
+        message.bot.unban_chat_member.assert_awaited_once_with(
+            -100123, 88, only_if_banned=True
+        )
+        log.assert_called_once_with(-100123, 55, 88, "unban", "only_if_banned")
+        self.assertIn("مسدودی", message.answer.await_args.args[0])
+
+    def test_unban_does_not_call_telegram_for_non_banned_target(self):
+        message = self.make_message()
+        message.text = "/unban"
+        self.add_target_reply(message)
+        message.bot.get_chat_member = AsyncMock(
+            return_value=SimpleNamespace(status="member")
+        )
+        message.bot.unban_chat_member = AsyncMock()
+        with patch.object(self.module, "is_group_admin", new=AsyncMock(return_value=True)):
+            asyncio.run(self.handler("unban_user")(message))
+        message.bot.unban_chat_member.assert_not_awaited()
+        self.assertIn("مسدود نیست", message.answer.await_args.args[0])
+
+    def test_unban_confirms_ambiguous_response_by_checking_member_state(self):
+        class TelegramUnavailable(Exception):
+            pass
+        message = self.make_message()
+        message.text = "/unban"
+        self.add_target_reply(message)
+        message.bot.get_chat_member = AsyncMock(side_effect=[
+            SimpleNamespace(status="kicked"),
+            SimpleNamespace(status="left"),
+        ])
+        message.bot.unban_chat_member = AsyncMock(
+            side_effect=TelegramUnavailable("timeout")
+        )
+        with patch.object(self.module, "is_group_admin", new=AsyncMock(return_value=True)), patch.object(
+            self.module, "TelegramAPIError", TelegramUnavailable
+        ), patch.object(self.module, "log_action") as log:
+            asyncio.run(self.handler("unban_user")(message))
+        message.bot.unban_chat_member.assert_awaited_once()
+        log.assert_called_once_with(
+            -100123, 55, 88, "unban",
+            "only_if_banned; confirmed_after_ambiguous_response",
+        )
+        self.assertIn("تأیید شد", message.answer.await_args.args[0])
+
+    def test_ban_and_unban_deny_non_admin_before_member_lookup(self):
+        for command, handler_name in (("/ban", "ban_user"), ("/unban", "unban_user")):
+            message = self.make_message()
+            message.text = command
+            self.add_target_reply(message)
+            message.bot.get_chat_member = AsyncMock()
+            with patch.object(self.module, "is_group_admin", new=AsyncMock(return_value=False)):
+                asyncio.run(self.handler(handler_name)(message))
+            message.bot.get_chat_member.assert_not_awaited()
+            self.assertIn("فقط برای مدیران", message.answer.await_args.args[0])
+
+
 if __name__ == "__main__":
     unittest.main()
