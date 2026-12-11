@@ -1,8 +1,20 @@
 import unittest
+from enum import IntFlag
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 from app.player_observer import ObserverFrameMonitor, start_audio_observation
+
+
+class FakeParticipantAction(IntFlag):
+    JOINED = 1
+    LEFT = 2
+    KICKED = 4
+    UPDATED = 8
+
+
+class FakeGroupCallParticipant:
+    Action = FakeParticipantAction
 
 
 class ObserverFrameMonitorTests(unittest.TestCase):
@@ -28,6 +40,54 @@ class ObserverFrameMonitorTests(unittest.TestCase):
         self.assertFalse(hasattr(monitor, "frames"))
         self.assertFalse(hasattr(monitor, "audio_data"))
 
+    def test_correlates_frames_to_player_audio_ssrc(self):
+        monitor = ObserverFrameMonitor(
+            -1001, player_user_id=9001, clock=lambda: 20.0
+        )
+        monitor.set_participants([
+            SimpleNamespace(user_id=9001, source=101),
+            SimpleNamespace(user_id=9002, source=202),
+        ])
+
+        self.assertTrue(monitor.handle_update(None, SimpleNamespace(
+            chat_id=-1001,
+            frames=[
+                SimpleNamespace(ssrc=101, frame=b"player"),
+                SimpleNamespace(ssrc=202, frame=b"other"),
+                SimpleNamespace(ssrc=303, frame=b"unknown"),
+            ],
+        )))
+        snapshot = monitor.snapshot(now=22.0)
+
+        self.assertEqual(snapshot["frame_count"], 1)
+        self.assertEqual(snapshot["player_frame_count"], 1)
+        self.assertEqual(snapshot["unmatched_frame_count"], 1)
+        self.assertEqual(snapshot["player_ssrc"], 101)
+        self.assertEqual(snapshot["last_player_frame_age_seconds"], 2.0)
+        self.assertTrue(snapshot["player_receiving"])
+
+    def test_participant_source_change_and_departure_update_mapping(self):
+        monitor = ObserverFrameMonitor(-1001, player_user_id=9001)
+        monitor.set_participants([
+            SimpleNamespace(user_id=9001, source=101)
+        ])
+        monitor.update_participant(
+            SimpleNamespace(user_id=9001, source=102), joined=True
+        )
+        self.assertFalse(monitor.handle_update(None, SimpleNamespace(
+            chat_id=-1001, frames=[SimpleNamespace(ssrc=101, frame=b"old")]
+        )))
+        self.assertTrue(monitor.handle_update(None, SimpleNamespace(
+            chat_id=-1001, frames=[SimpleNamespace(ssrc=102, frame=b"new")]
+        )))
+        monitor.update_participant(
+            SimpleNamespace(user_id=9001, source=102), joined=False
+        )
+        self.assertFalse(monitor.handle_update(None, SimpleNamespace(
+            chat_id=-1001, frames=[SimpleNamespace(ssrc=102, frame=b"left")]
+        )))
+        self.assertIsNone(monitor.snapshot()["player_ssrc"])
+
     def test_ignores_other_chats_and_empty_frame_updates(self):
         monitor = ObserverFrameMonitor(-1001, clock=lambda: 1.0)
         self.assertFalse(monitor.handle_update(
@@ -41,29 +101,56 @@ class ObserverFrameMonitorTests(unittest.TestCase):
         self.assertIsNone(snapshot["last_frame_age_seconds"])
         self.assertFalse(snapshot["receiving"])
 
-    def test_rejects_invalid_chat_id(self):
+    def test_participant_update_handler_tracks_join_and_leave(self):
+        monitor = ObserverFrameMonitor(-1001, player_user_id=9001)
+        types = SimpleNamespace(GroupCallParticipant=FakeGroupCallParticipant)
+        with patch.dict("sys.modules", {"pytgcalls.types": types}):
+            joined = monitor.handle_participant_update(None, SimpleNamespace(
+                chat_id=-1001,
+                action=FakeParticipantAction.JOINED,
+                participant=SimpleNamespace(user_id=9001, source=101),
+            ))
+            left = monitor.handle_participant_update(None, SimpleNamespace(
+                chat_id=-1001,
+                action=FakeParticipantAction.LEFT,
+                participant=SimpleNamespace(user_id=9001, source=101),
+            ))
+        self.assertTrue(joined)
+        self.assertTrue(left)
+        self.assertIsNone(monitor.snapshot()["player_ssrc"])
+
+    def test_rejects_invalid_chat_id_and_player_id(self):
         for chat_id in (True, " -1001", None):
             with self.subTest(chat_id=chat_id):
                 with self.assertRaises(ValueError):
                     ObserverFrameMonitor(chat_id)
+        for user_id in (True, "9001", None):
+            with self.subTest(user_id=user_id):
+                if user_id is None:
+                    continue
+                with self.assertRaises(ValueError):
+                    ObserverFrameMonitor(-1001, player_user_id=user_id)
 
 
 class StartAudioObservationTests(unittest.IsolatedAsyncioTestCase):
-    async def test_registers_handler_before_starting_recording(self):
+    async def test_registers_handlers_and_seeds_participant_ssrcs(self):
         calls = Mock()
         calls.record = AsyncMock()
-        registered = {}
+        calls.get_participants = AsyncMock(return_value=[
+            SimpleNamespace(user_id=9001, source=101)
+        ])
+        registered = []
 
         def on_update(filter_value):
             def decorator(callback):
-                registered["filter"] = filter_value
-                registered["callback"] = callback
+                registered.append((filter_value, callback))
                 return callback
             return decorator
 
         calls.on_update = on_update
         fake_filters = SimpleNamespace(
-            stream_frame=Mock(return_value="incoming-audio-filter")
+            stream_frame=Mock(return_value="incoming-audio-filter"),
+            call_participant=Mock(return_value="participant-filter"),
         )
         fake_types = SimpleNamespace(
             Device=SimpleNamespace(MICROPHONE="microphone"),
@@ -75,15 +162,21 @@ class StartAudioObservationTests(unittest.IsolatedAsyncioTestCase):
             "pytgcalls.filters": fake_filters,
             "pytgcalls.types": fake_types,
         }):
-            monitor = await start_audio_observation(calls, -1001)
+            monitor = await start_audio_observation(
+                calls, -1001, player_user_id=9001
+            )
 
-        self.assertEqual(registered["filter"], "incoming-audio-filter")
+        self.assertEqual(
+            [item[0] for item in registered],
+            ["participant-filter", "incoming-audio-filter"],
+        )
         calls.record.assert_awaited_once_with(
             -1001, "audio-record-stream"
         )
-        self.assertEqual(monitor.chat_id, -1001)
+        calls.get_participants.assert_awaited_once_with(-1001)
+        self.assertEqual(monitor.snapshot()["player_ssrc"], 101)
 
-    async def test_rejects_invalid_chat_id_before_recording(self):
+    async def test_rejects_invalid_chat_id_before_optional_import(self):
         calls = Mock()
         calls.record = AsyncMock()
         with self.assertRaises(ValueError):
