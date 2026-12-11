@@ -18,6 +18,14 @@ logger = logging.getLogger("mlbb.player_observer")
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
+def ensure_observer_connected(client):
+    """Fail closed instead of printing stale receive health after disconnect."""
+    if not client.is_connected():
+        raise RuntimeError(
+            "Observer Telegram connection was lost; receive health is unknown"
+        )
+
+
 def positive_int(value):
     try:
         parsed = int(value)
@@ -114,6 +122,7 @@ async def run_observer(args):
             args.chat_id, args.player_user_id,
         )
         while True:
+            ensure_observer_connected(client)
             print(
                 json.dumps(
                     monitor.snapshot(),
