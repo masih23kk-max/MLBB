@@ -42,13 +42,17 @@ class GuardBotV3LifecycleTests(unittest.TestCase):
         with patch.object(self.module, "ALLOWED_GROUP_IDS", frozenset({-100123})), patch.object(
             self.module, "initialize_database"
         ) as initialize, patch.object(
-            self.module, "build_guard_v3_dispatcher"
+            self.module, "build_guard_v3_dispatcher", return_value=dispatcher
         ) as build:
             asyncio.run(self.module.run_guard_v3(bot=bot))
         initialize.assert_called_once_with()
         build.assert_called_once_with()
         bot.delete_webhook.assert_awaited_once_with(drop_pending_updates=True)
-        dispatcher.start_polling.assert_not_awaited()
+        dispatcher.start_polling.assert_awaited_once_with(
+            bot,
+            allowed_updates=["message", "my_chat_member"],
+            close_bot_session=False,
+        )
         bot.session.close.assert_awaited_once_with()
 
     def test_run_uses_injected_dispatcher_and_preserves_update_set(self):
