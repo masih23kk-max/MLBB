@@ -501,6 +501,43 @@ class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
             -1001, "https://example.test/skipped.mp3"
         )
 
+    async def test_stale_stream_end_is_ignored_when_replacement_capture_is_active(self):
+        calls = StatusAwareCalls({-1001: "ACTIVE"})
+        advance = Mock(return_value={"id": 2})
+        controller = PlayerController(
+            calls,
+            state_loader=lambda: [state(item_id=2, source="https://example.test/next.mp3")],
+            advance_func=advance,
+        )
+        await controller.reconcile_once()
+        controller._started_at[-1001] = time.monotonic() - 10
+
+        result = await controller.handle_stream_end(-1001)
+
+        self.assertFalse(result)
+        advance.assert_not_called()
+        self.assertEqual(controller._observed[-1001], ("playing", 2))
+        self.assertEqual(calls.play.await_count, 1)
+
+    async def test_stream_end_probe_failure_fails_closed(self):
+        calls = StatusAwareCalls(probe_error=RuntimeError("capture probe unavailable"))
+        advance = Mock(return_value={"id": 2})
+        controller = PlayerController(
+            calls, state_loader=lambda: [state()], advance_func=advance
+        )
+        await controller.reconcile_once()
+        controller._started_at[-1001] = time.monotonic() - 10
+        # The reconciliation probe itself must succeed to establish current state.
+        calls.probe_error = None
+        await controller.reconcile_once()
+        calls.probe_error = RuntimeError("capture probe unavailable")
+
+        result = await controller.handle_stream_end(-1001)
+
+        self.assertFalse(result)
+        advance.assert_not_called()
+        self.assertEqual(controller._observed[-1001], ("playing", 1))
+
     async def test_stream_end_from_another_group_does_not_advance(self):
         self.controller.advance_func = Mock(return_value={"id": 2})
         result = await self.controller.handle_stream_end(-1002)
