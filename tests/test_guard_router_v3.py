@@ -27,6 +27,10 @@ class GuardRouterV3Tests(unittest.TestCase):
             get_chat_member=AsyncMock(
                 return_value=SimpleNamespace(status="administrator")
             ),
+            get_chat=AsyncMock(
+                return_value=SimpleNamespace(permissions=SimpleNamespace())
+            ),
+            restrict_chat_member=AsyncMock(),
         )
         message = SimpleNamespace(
             chat=SimpleNamespace(id=-100123, title="Test", type="supergroup"),
@@ -49,7 +53,7 @@ class GuardRouterV3Tests(unittest.TestCase):
         dispatcher.include_router(self.router)
         self.assertIs(self.router.parent_router, dispatcher)
         self.assertEqual(self.router.name, "mlbb_guard")
-        self.assertEqual(len(self.router.message.handlers), 10)
+        self.assertEqual(len(self.router.message.handlers), 11)
 
     def test_start_help_handler_preserves_existing_help_response(self):
         from app.guard_router_v3 import GUARD_HELP_TEXT
@@ -554,6 +558,116 @@ class GuardRouterV3Tests(unittest.TestCase):
             asyncio.run(self.handler("warning_management")(message))
         history.assert_not_called()
         self.assertIn("برای ربات‌ها", message.answer.await_args.args[0])
+
+
+    def make_mute_message(self, duration="/mute 10m", target_id=88):
+        message = self.make_message()
+        message.text = duration
+        message.reply_to_message = SimpleNamespace(
+            sender_chat=None,
+            from_user=SimpleNamespace(
+                id=target_id, is_bot=False, full_name="Target Member"
+            ),
+        )
+        return message
+
+    def test_mute_saves_exact_snapshot_before_restriction_and_audits(self):
+        message = self.make_mute_message()
+        message.bot.get_chat_member.side_effect = [
+            SimpleNamespace(status="administrator"),
+            SimpleNamespace(status="member"),
+        ]
+        snapshot = {"can_send_messages": True, "can_send_photos": True}
+        with patch.object(self.module, "ensure_group"), patch.object(
+            self.module, "build_unmute_permissions", return_value=snapshot
+        ), patch.object(self.module, "save_mute_permissions") as save, patch.object(
+            self.module, "log_action"
+        ) as audit:
+            asyncio.run(self.handler("mute_user")(message))
+        save.assert_called_once_with(-100123, 88, snapshot)
+        message.bot.restrict_chat_member.assert_awaited_once()
+        audit.assert_called_once_with(
+            -100123, 55, 88, "mute", "duration_seconds=600"
+        )
+        self.assertIn("به مدت 10m بی‌صدا شد", message.answer.await_args.args[0])
+
+    def test_mute_refuses_existing_restricted_target_without_snapshot(self):
+        message = self.make_mute_message()
+        message.bot.get_chat_member.side_effect = [
+            SimpleNamespace(status="administrator"),
+            SimpleNamespace(status="restricted", is_member=True),
+        ]
+        with patch.object(self.module, "save_mute_permissions") as save:
+            asyncio.run(self.handler("mute_user")(message))
+        save.assert_not_called()
+        message.bot.restrict_chat_member.assert_not_awaited()
+        self.assertIn("از قبل محدودیت", message.answer.await_args.args[0])
+
+    def test_mute_invalid_duration_does_not_query_or_write(self):
+        message = self.make_mute_message("/mute 5s")
+        with patch.object(self.module, "save_mute_permissions") as save:
+            asyncio.run(self.handler("mute_user")(message))
+        message.bot.get_chat_member.assert_not_awaited()
+        save.assert_not_called()
+        self.assertIn("مدت نامعتبر", message.answer.await_args.args[0])
+
+    def test_mute_keeps_snapshot_when_telegram_outcome_is_ambiguous(self):
+        class TelegramUnavailable(Exception):
+            pass
+        message = self.make_mute_message()
+        message.bot.get_chat_member.side_effect = [
+            SimpleNamespace(status="administrator"),
+            SimpleNamespace(status="member"),
+        ]
+        message.bot.restrict_chat_member.side_effect = TelegramUnavailable("timeout")
+        with patch.object(self.module, "TelegramAPIError", TelegramUnavailable), patch.object(
+            self.module, "ensure_group"
+        ), patch.object(
+            self.module, "build_unmute_permissions",
+            return_value={"can_send_messages": True},
+        ), patch.object(
+            self.module, "save_mute_permissions"
+        ) as save, patch.object(
+            self.module, "delete_mute_permissions"
+        ) as delete:
+            asyncio.run(self.handler("mute_user")(message))
+        save.assert_called_once()
+        delete.assert_not_called()
+        self.assertIn("سابقه دسترسی قبلی حفظ شده", message.answer.await_args.args[0])
+
+    def test_mute_removes_snapshot_after_definitive_telegram_rejection(self):
+        from aiogram.exceptions import TelegramBadRequest
+        message = self.make_mute_message()
+        message.bot.get_chat_member.side_effect = [
+            SimpleNamespace(status="administrator"),
+            SimpleNamespace(status="member"),
+        ]
+        message.bot.restrict_chat_member.side_effect = TelegramBadRequest(
+            method=SimpleNamespace(), message="rejected"
+        )
+        with patch.object(self.module, "ensure_group"), patch.object(
+            self.module, "build_unmute_permissions",
+            return_value={"can_send_messages": True},
+        ), patch.object(
+            self.module, "save_mute_permissions"
+        ), patch.object(
+            self.module, "delete_mute_permissions"
+        ) as delete:
+            asyncio.run(self.handler("mute_user")(message))
+        delete.assert_called_once_with(-100123, 88)
+        self.assertIn("درخواست سکوت", message.answer.await_args.args[0])
+
+    def test_mute_does_not_target_anonymous_or_channel_messages(self):
+        message = self.make_message()
+        message.text = "/mute 10m"
+        message.reply_to_message = SimpleNamespace(
+            sender_chat=SimpleNamespace(id=-100777), from_user=None
+        )
+        with patch.object(self.module, "save_mute_permissions") as save:
+            asyncio.run(self.handler("mute_user")(message))
+        save.assert_not_called()
+        message.bot.restrict_chat_member.assert_not_awaited()
+        self.assertIn("روی پیام عضو ریپلای", message.answer.await_args.args[0])
 
 
 if __name__ == "__main__":
