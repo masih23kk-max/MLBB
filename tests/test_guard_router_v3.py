@@ -1135,7 +1135,7 @@ class GuardRouterV3Tests(unittest.TestCase):
 
     def test_text_filter_respects_global_guard_switch(self):
         message = self.make_moderation_message("blocked phrase")
-        with patch.object(self.module, "get_setting", return_value="0"), patch.object(
+        with patch.object(self.module, "ensure_group"), patch.object(self.module, "get_setting", return_value="0"), patch.object(
             self.module, "contains_blocked_word", return_value="blocked"
         ):
             asyncio.run(self.handler("moderate_text")(message))
