@@ -4,7 +4,7 @@ import logging
 import time
 
 from app import player_storage
-from app.group_access import is_allowed_group
+from app.group_access_common import is_configured_group as is_allowed_group
 from app.player_engine import (
     PlayerEngineHealthError,
     get_engine_capture_statuses,
