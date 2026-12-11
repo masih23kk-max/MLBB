@@ -1,0 +1,4 @@
+# Isolated dependency set for validating the aiogram 3 migration adapter.
+# The production requirements.txt remains on aiogram 2 until both bots migrate.
+aiogram==3.34.0
+python-dotenv==1.0.1
