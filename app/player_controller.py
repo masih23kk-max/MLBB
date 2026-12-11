@@ -29,6 +29,9 @@ class PlayerController:
         self.retry_base_delay = 1.0
         self.retry_max_delay = 30.0
         self.stream_transition_guard = 1.5
+        # Serialize DB transitions and engine commands per controller instance.
+        # This prevents concurrent poll/event handlers from applying stale state.
+        self._operation_lock = asyncio.Lock()
 
     def _schedule_retry(self, chat_id):
         attempts = self._retry_attempts.get(chat_id, 0) + 1
@@ -44,23 +47,29 @@ class PlayerController:
         self._retry_attempts.pop(chat_id, None)
         self._retry_after.pop(chat_id, None)
 
-    def handle_chat_update(self, chat_id):
+    async def handle_chat_update(self, chat_id):
         """Invalidate local call state after being kicked or leaving a call."""
-        if not is_allowed_group(chat_id):
-            logger.warning("Ignoring call-state update for unauthorized chat %s", chat_id)
-            return False
-        self._observed.pop(chat_id, None)
-        self._started_at.pop(chat_id, None)
-        self._observed_volume.pop(chat_id, None)
-        self._schedule_retry(chat_id)
-        logger.warning(
-            "PLAYER call ended or was removed for chat %s; playback will be reconciled",
-            chat_id,
-        )
-        return True
+        async with self._operation_lock:
+            if not is_allowed_group(chat_id):
+                logger.warning("Ignoring call-state update for unauthorized chat %s", chat_id)
+                return False
+            self._observed.pop(chat_id, None)
+            self._started_at.pop(chat_id, None)
+            self._observed_volume.pop(chat_id, None)
+            self._schedule_retry(chat_id)
+            logger.warning(
+                "PLAYER call ended or was removed for chat %s; playback will be reconciled",
+                chat_id,
+            )
+            return True
 
     async def reconcile_once(self):
         """Apply the latest saved state for every group to the call engine."""
+        async with self._operation_lock:
+            await self._reconcile_once()
+
+    async def _reconcile_once(self):
+        """Run reconciliation while the operation lock is already held."""
         states = self.state_loader()
         current_chat_ids = set()
         for state in states:
@@ -158,39 +167,41 @@ class PlayerController:
 
     async def handle_stream_end(self, chat_id):
         """Advance the queue only if this event belongs to the current item."""
-        if not is_allowed_group(chat_id):
-            logger.warning("Ignoring stream-end event for non-authorized chat %s", chat_id)
-            return False
-        previous = self._observed.get(chat_id)
-        started_at = self._started_at.get(chat_id)
-        if (started_at is not None
-                and time.monotonic() - started_at < self.stream_transition_guard):
-            logger.info("Ignoring possible stale stream-end event for chat %s", chat_id)
-            return False
-        if previous is None or previous[0] != "playing" or previous[1] is None:
-            await self.reconcile_once()
-            return False
-        try:
-            result = self.advance_func(chat_id, previous[1])
-        except Exception:
-            logger.exception("Could not advance ended stream for chat %s", chat_id)
-            return False
-        await self.reconcile_once()
-        return result
+        async with self._operation_lock:
+            if not is_allowed_group(chat_id):
+                logger.warning("Ignoring stream-end event for non-authorized chat %s", chat_id)
+                return False
+            previous = self._observed.get(chat_id)
+            started_at = self._started_at.get(chat_id)
+            if (started_at is not None
+                    and time.monotonic() - started_at < self.stream_transition_guard):
+                logger.info("Ignoring possible stale stream-end event for chat %s", chat_id)
+                return False
+            if previous is None or previous[0] != "playing" or previous[1] is None:
+                await self._reconcile_once()
+                return False
+            try:
+                result = self.advance_func(chat_id, previous[1])
+            except Exception:
+                logger.exception("Could not advance ended stream for chat %s", chat_id)
+                return False
+            await self._reconcile_once()
+            return result
 
     async def shutdown(self):
         """Leave every group call owned by this controller before disconnect."""
-        for chat_id, previous in list(self._observed.items()):
-            if previous[0] in ("playing", "paused"):
-                try:
-                    await self.calls.leave_call(chat_id)
-                except Exception:
-                    logger.exception("Could not leave group call %s on shutdown", chat_id)
-        self._observed.clear()
-        self._started_at.clear()
-        self._observed_volume.clear()
-        self._retry_attempts.clear()
-        self._retry_after.clear()
+        async with self._operation_lock:
+            for chat_id, previous in list(self._observed.items()):
+                if previous[0] in ("playing", "paused"):
+                    try:
+                        await self.calls.leave_call(chat_id)
+                    except Exception:
+                        logger.exception("Could not leave group call %s on shutdown", chat_id)
+            self._observed.clear()
+            self._started_at.clear()
+            self._observed_volume.clear()
+            self._retry_attempts.clear()
+            self._retry_after.clear()
 
     async def run(self):
         """Continuously synchronize the database state with Telegram calls."""
@@ -224,6 +235,6 @@ def register_stream_end_handler(calls, controller):
         )
     )
     async def on_chat_update(_engine, update):
-        controller.handle_chat_update(update.chat_id)
+        await controller.handle_chat_update(update.chat_id)
 
     return on_stream_end
