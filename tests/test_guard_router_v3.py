@@ -437,14 +437,15 @@ class GuardRouterV3Tests(unittest.TestCase):
         self.assertIn("عضو فعال گروه نیست", message.answer.await_args.args[0])
 
     def test_warn_fails_closed_when_target_role_lookup_fails(self):
-        from aiogram.exceptions import TelegramNetworkError
+        class TelegramUnavailable(Exception):
+            pass
         message = self.make_message()
         message.text = "/warn reason"
         self.add_target_reply(message)
-        message.bot.get_chat_member.side_effect = TelegramNetworkError(
-            method=SimpleNamespace()
-        )
-        with patch.object(self.module, "add_warning") as add:
+        message.bot.get_chat_member.side_effect = TelegramUnavailable("offline")
+        with patch.object(self.module, "TelegramAPIError", TelegramUnavailable), patch.object(
+            self.module, "add_warning"
+        ) as add:
             asyncio.run(self.handler("warn_user")(message))
         add.assert_not_called()
         self.assertIn("هیچ اخطاری ثبت نشد", message.answer.await_args.args[0])
