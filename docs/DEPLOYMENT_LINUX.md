@@ -2,9 +2,11 @@
 
 These templates prepare MLBB for a later VPS installation. They do not replace
 the live Telegram acceptance test, network-policy validation, or a real backup
-and restore exercise. **Do not enable or start these units yet:** the aiogram 3
-routers and polling lifecycles are still isolated from the production launchers;
-the migration parity gate and VPS acceptance plan must pass first.
+and restore exercise. The systemd units now point to the migrated aiogram 3
+GUARD/PLAYER polling entry points, while the legacy Python launchers remain
+available for regression and rollback reference. **Do not enable or start these
+units yet:** the final dependency/security review and VPS acceptance plan must
+pass first.
 
 ## Runtime layout
 
