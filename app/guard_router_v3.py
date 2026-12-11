@@ -66,7 +66,7 @@ def format_moderation_log(entries, max_utf16_units=3500):
             break
         lines.append(line)
         used_units += 1 + line_units
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 GUARD_HELP_TEXT = (
     "سلام! من MLBB GUARD هستم.\n\n"
@@ -221,10 +221,10 @@ def create_guard_router():
             )
             return
         await message.answer(
-            "آمار ثبت‌شده MLBB GUARD:\\n"
-            "تعداد عملیات مدیریتی ثبت‌شده: {}\\n"
-            "تعداد اخطارهای ثبت‌شده: {}\\n"
-            "تعداد عبارات ممنوعه: {}\\n"
+            "آمار ثبت‌شده MLBB GUARD:\n"
+            "تعداد عملیات مدیریتی ثبت‌شده: {}\n"
+            "تعداد اخطارهای ثبت‌شده: {}\n"
+            "تعداد عبارات ممنوعه: {}\n"
             "فیلترهای روشن: {}".format(
                 stats["actions"], stats["warnings"], stats["blocked_words"],
                 "، ".join(active) if active else "هیچ‌کدام"
