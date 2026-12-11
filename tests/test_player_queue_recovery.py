@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-from app import database, group_access, player_storage
+from app import database, group_access_common, player_storage
 from app.player_controller import PlayerController
 
 
@@ -21,7 +21,7 @@ class PlayerQueueRecoveryTests(unittest.IsolatedAsyncioTestCase):
         self.original_database_path = database.DATABASE_PATH
         database.DATABASE_PATH = Path(self.temp_dir.name) / "player.sqlite3"
         self.group_access_patcher = patch.object(
-            group_access, "ALLOWED_GROUP_IDS", frozenset({-1001})
+            group_access_common, "ALLOWED_GROUP_IDS", frozenset({-1001})
         )
         self.storage_allowlist_patcher = patch.object(
             player_storage, "ALLOWED_GROUP_IDS", frozenset({-1001})
