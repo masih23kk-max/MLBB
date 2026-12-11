@@ -71,7 +71,10 @@ class GuardRouterV3Tests(unittest.TestCase):
         class TelegramUnavailable(Exception):
             pass
         message = self.make_message()
-        message.bot.get_chat_member.side_effect = TelegramUnavailable("offline")
+        message.bot.get_chat_member.side_effect = [
+            SimpleNamespace(status="administrator"),
+            TelegramUnavailable("offline"),
+        ]
         with patch.object(self.module, "TelegramAPIError", TelegramUnavailable):
             self.assertFalse(asyncio.run(self.module.is_group_admin(message)))
 
@@ -402,7 +405,10 @@ class GuardRouterV3Tests(unittest.TestCase):
         message = self.make_message()
         message.text = "/warn repeated spam"
         self.add_target_reply(message)
-        message.bot.get_chat_member.return_value = SimpleNamespace(status="member")
+        message.bot.get_chat_member.side_effect = [
+            SimpleNamespace(status="administrator"),
+            SimpleNamespace(status="member"),
+        ]
         with patch.object(self.module, "add_warning") as add, patch.object(
             self.module, "count_warnings", return_value=3
         ), patch.object(
@@ -420,7 +426,10 @@ class GuardRouterV3Tests(unittest.TestCase):
         message = self.make_message()
         message.text = "/warn reason"
         self.add_target_reply(message)
-        message.bot.get_chat_member.return_value = SimpleNamespace(status="administrator")
+        message.bot.get_chat_member.side_effect = [
+            SimpleNamespace(status="administrator"),
+            SimpleNamespace(status="administrator"),
+        ]
         with patch.object(self.module, "add_warning") as add:
             asyncio.run(self.handler("warn_user")(message))
         add.assert_not_called()
@@ -430,7 +439,10 @@ class GuardRouterV3Tests(unittest.TestCase):
         message = self.make_message()
         message.text = "/warn reason"
         self.add_target_reply(message)
-        message.bot.get_chat_member.return_value = SimpleNamespace(status="left")
+        message.bot.get_chat_member.side_effect = [
+            SimpleNamespace(status="administrator"),
+            SimpleNamespace(status="left"),
+        ]
         with patch.object(self.module, "add_warning") as add:
             asyncio.run(self.handler("warn_user")(message))
         add.assert_not_called()
@@ -466,7 +478,10 @@ class GuardRouterV3Tests(unittest.TestCase):
         message = self.make_message()
         message.text = "/warn reason"
         self.add_target_reply(message)
-        message.bot.get_chat_member.return_value = SimpleNamespace(status="member")
+        message.bot.get_chat_member.side_effect = [
+            SimpleNamespace(status="administrator"),
+            SimpleNamespace(status="member"),
+        ]
         with patch.object(
             self.module, "add_warning",
             side_effect=sqlite3.OperationalError("offline"),
