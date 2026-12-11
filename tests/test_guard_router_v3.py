@@ -451,13 +451,10 @@ class GuardRouterV3Tests(unittest.TestCase):
         message = self.make_message()
         message.text = "/warn reason"
         self.add_target_reply(message)
-        message.bot.get_chat_member.side_effect = [
-            SimpleNamespace(status="administrator"),
-            TelegramUnavailable("offline"),
-        ]
-        with patch.object(self.module, "TelegramAPIError", TelegramUnavailable), patch.object(
-            self.module, "add_warning"
-        ) as add:
+        message.bot.get_chat_member.side_effect = TelegramUnavailable("offline")
+        with patch.object(self.module, "is_group_admin", new=AsyncMock(return_value=True)), patch.object(
+            self.module, "TelegramAPIError", TelegramUnavailable
+        ), patch.object(self.module, "add_warning") as add:
             asyncio.run(self.handler("warn_user")(message))
         add.assert_not_called()
         self.assertIn("هیچ اخطاری ثبت نشد", message.answer.await_args.args[0])
