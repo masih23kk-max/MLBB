@@ -512,5 +512,64 @@ class GuardModerationCommandTests(unittest.TestCase):
             asyncio.run(run())
         message.reply.assert_not_awaited()
 
+
+    def test_mute_keeps_snapshot_when_telegram_restriction_outcome_is_ambiguous(self):
+        class TelegramUnavailable(Exception):
+            pass
+
+        target = SimpleNamespace(id=77, is_bot=False, full_name="Member")
+        message = self.make_message("mute", target, "10m")
+        message.bot.get_chat_member.return_value = SimpleNamespace(status="member")
+        message.bot.restrict_chat_member.side_effect = TelegramUnavailable("timeout")
+
+        async def run():
+            with mock.patch.object(
+                guard_bot, "TelegramAPIError", TelegramUnavailable
+            ), mock.patch.object(
+                guard_bot, "build_unmute_permissions", return_value={"can_send_messages": True}
+            ), mock.patch.object(guard_bot, "save_mute_permissions") as save_snapshot, \
+               mock.patch.object(guard_bot, "delete_mute_permissions") as delete_snapshot:
+                await self.handlers["mute_user"](message)
+                save_snapshot.assert_called_once_with(
+                    message.chat.id, target.id, {"can_send_messages": True}
+                )
+                delete_snapshot.assert_not_called()
+
+        with mock.patch.object(
+            guard_bot, "require_admin", new=mock.AsyncMock(return_value=True)
+        ), mock.patch.object(guard_bot, "safe_log_action"):
+            asyncio.run(run())
+        message.reply.assert_awaited_once()
+        self.assertIn("پاسخ تلگرام قطعی نبود", message.reply.await_args.args[0])
+
+    def test_mute_keeps_snapshot_when_confirmation_reply_fails_after_success(self):
+        class TelegramUnavailable(Exception):
+            pass
+
+        target = SimpleNamespace(id=77, is_bot=False, full_name="Member")
+        message = self.make_message("mute", target, "10m")
+        message.bot.get_chat_member.return_value = SimpleNamespace(status="member")
+        message.reply.side_effect = [TelegramUnavailable("reply timeout"), None]
+
+        async def run():
+            with mock.patch.object(
+                guard_bot, "TelegramAPIError", TelegramUnavailable
+            ), mock.patch.object(
+                guard_bot, "build_unmute_permissions", return_value={"can_send_messages": True}
+            ), mock.patch.object(guard_bot, "save_mute_permissions") as save_snapshot, \
+               mock.patch.object(guard_bot, "delete_mute_permissions") as delete_snapshot:
+                await self.handlers["mute_user"](message)
+                save_snapshot.assert_called_once()
+                delete_snapshot.assert_not_called()
+
+        with mock.patch.object(
+            guard_bot, "require_admin", new=mock.AsyncMock(return_value=True)
+        ), mock.patch.object(guard_bot, "safe_log_action"):
+            asyncio.run(run())
+        message.bot.restrict_chat_member.assert_awaited_once()
+        self.assertEqual(message.reply.await_count, 2)
+        self.assertIn("پاسخ تلگرام قطعی نبود", message.reply.await_args_list[-1].args[0])
+
+
 if __name__ == "__main__":
     unittest.main()
