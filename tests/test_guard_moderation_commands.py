@@ -21,6 +21,15 @@ class GuardModerationCommandTests(unittest.TestCase):
             for handler in dispatcher.message_handlers.handlers
         }
 
+    def setUp(self):
+        self._allowed_group_patcher = mock.patch.object(
+            guard_bot, "is_allowed_group", return_value=True
+        )
+        self._allowed_group_patcher.start()
+
+    def tearDown(self):
+        self._allowed_group_patcher.stop()
+
     def make_message(self, command, target, args="", reply_sender_chat=None):
         bot = SimpleNamespace(
             id=999,
