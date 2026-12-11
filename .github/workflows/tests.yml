@@ -28,13 +28,21 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
-          cache-dependency-path: requirements-aiogram3.txt
+          cache-dependency-path: |
+            requirements-aiogram3.txt
+            requirements-player.txt
       - name: Install isolated aiogram 3 dependencies
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements-aiogram3.txt
       - name: Verify aiogram 3 runtime
         run: python -c "import aiogram; assert aiogram.__version__.split('.')[0] == '3', aiogram.__version__; print(aiogram.__version__)"
+      - name: Install optional PLAYER live-call runtime
+        run: python -m pip install -r requirements-player.txt
+      - name: Verify PLAYER live-call runtime imports
+        run: python -c "from telethon import TelegramClient; from pytgcalls import PyTgCalls; import app.player_service; print('PLAYER live-call runtime imports OK')"
+      - name: Check combined runtime dependencies
+        run: python -m pip check
       - name: Test isolated group-access adapter
         run: python -m unittest discover -s tests -p "test_group_access_v3.py" -v
       - name: Test isolated GUARD router migration
