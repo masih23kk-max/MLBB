@@ -310,7 +310,7 @@ def create_player_router():
             await message.answer("قالب دستور: /volume 0 تا 200")
             return
         if not 0 <= volume <= 200:
-            await message.answer("میزان صدا باید بین 0 و 200 باشد.")
+            await message.answer("میزان صدا باید بین 0 تا 200 باشد.")
             return
         try:
             ensure_group(message.chat.id, message.chat.title)
