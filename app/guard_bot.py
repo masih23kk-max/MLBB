@@ -158,12 +158,13 @@ def is_active_group_member(member):
 async def is_sender_admin(message):
     # Anonymous administrators and messages sent on behalf of a chat/channel
     # must not be treated as ordinary members by moderation filters.
-    if message.sender_chat:
+    sender_chat = getattr(message, "sender_chat", None)
+    if sender_chat:
         # Anonymous group administrators send on behalf of the group itself.
         # A different sender_chat may be a channel posting into the group and
         # must not automatically bypass moderation filters.
-        return message.sender_chat.id == message.chat.id
-    if not message.from_user:
+        return sender_chat.id == message.chat.id
+    if not getattr(message, "from_user", None):
         return False
     try:
         member = await message.bot.get_chat_member(message.chat.id, get_moderation_actor_id(message))
