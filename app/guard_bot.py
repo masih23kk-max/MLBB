@@ -158,6 +158,44 @@ def get_normalized_command(message):
     return command.split("@", 1)[0].lstrip("/").lower()
 
 
+def _truncate_utf16_text(value, max_units):
+    """Normalize untrusted text and truncate it within Telegram UTF-16 units."""
+    normalized = " ".join(str(value or "").split())
+    units = 0
+    kept = []
+    for character in normalized:
+        character_units = 2 if ord(character) > 0xFFFF else 1
+        if units + character_units > max_units - 1:
+            return "".join(kept) + "…"
+        kept.append(character)
+        units += character_units
+    return normalized
+
+
+def format_moderation_log(entries, max_utf16_units=3500):
+    """Format a bounded moderation log without oversized Telegram replies."""
+    header = "آخرین رویدادهای مدیریتی:"
+    lines = [header]
+    used_units = len(header.encode("utf-16-le")) // 2
+    for index, entry in enumerate(entries, 1):
+        action = _truncate_utf16_text(entry.get("action", ""), 80)
+        timestamp = _truncate_utf16_text(entry.get("created_at", ""), 40)
+        detail = _truncate_utf16_text(entry.get("details", ""), 160)
+        line = "{}. {} | {}".format(index, action, timestamp)
+        if detail:
+            line += " | " + detail
+        line_units = len(line.encode("utf-16-le")) // 2
+        if used_units + 1 + line_units > max_utf16_units:
+            notice = "… ادامه گزارش در پیام بعدی نمایش داده نشد."
+            notice_units = len(notice.encode("utf-16-le")) // 2
+            if used_units + 1 + notice_units <= max_utf16_units:
+                lines.append(notice)
+            break
+        lines.append(line)
+        used_units += 1 + line_units
+    return "\n".join(lines)
+
+
 
 
 
@@ -544,13 +582,7 @@ def build_dispatcher(bot):
         if not entries:
             await message.reply("هنوز رویداد مدیریتی در این گروه ثبت نشده است.")
             return
-        lines = ["آخرین رویدادهای مدیریتی:"]
-        for index, entry in enumerate(entries, 1):
-            detail = " | {}".format(entry["details"]) if entry["details"] else ""
-            lines.append("{}. {} | {}{}".format(
-                index, entry["action"], entry["created_at"], detail
-            ))
-        await message.reply("\n".join(lines))
+        await message.reply(format_moderation_log(entries))
 
     @dispatcher.message_handler(commands=["warn"])
     async def warn_user(message: types.Message):
