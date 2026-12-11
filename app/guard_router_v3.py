@@ -13,6 +13,7 @@ from aiogram.types import Message
 
 from app.guard_storage import (
     ensure_group, get_setting, get_group_stats, get_moderation_log,
+    set_setting, log_action,
 )
 
 logger = logging.getLogger(__name__)
@@ -275,5 +276,86 @@ def create_guard_router():
             )
             return
         await message.answer(format_moderation_log(entries))
+
+
+    @router.message(Command(
+        "guard_on", "guard_off", "antilink_on", "antilink_off",
+        "antispam_on", "antispam_off", "medialock_on", "medialock_off",
+        "wordfilter_on", "wordfilter_off", "adfilter_on", "adfilter_off",
+        "forwardlock_on", "forwardlock_off", "welcome_on", "welcome_off",
+    ))
+    async def toggle_settings(message: Message):
+        if not await require_admin(message):
+            return
+        try:
+            ensure_group(message.chat.id, message.chat.title)
+        except sqlite3.Error:
+            logger.exception(
+                "Could not initialize GUARD settings for chat %s",
+                message.chat.id,
+            )
+            await message.answer(
+                "تنظیمات گروه به‌دلیل خطای پایگاه‌داده بارگذاری نشد؛ هیچ تغییری انجام نشد."
+            )
+            return
+
+        command_text = (message.text or "").split(maxsplit=1)[0]
+        command = command_text.split("@", 1)[0].lstrip("/").lower()
+        prefixes = {
+            "guard_": "guard_enabled",
+            "antilink_": "antilink_enabled",
+            "antispam_": "antispam_enabled",
+            "medialock_": "medialock_enabled",
+            "wordfilter_": "wordfilter_enabled",
+            "adfilter_": "adfilter_enabled",
+            "forwardlock_": "forwardlock_enabled",
+            "welcome_": "welcome_enabled",
+        }
+        key = next(
+            (value for prefix, value in prefixes.items()
+             if command.startswith(prefix)),
+            None,
+        )
+        if key is None or not command.endswith(("_on", "_off")):
+            return
+        value = "1" if command.endswith("_on") else "0"
+        try:
+            set_setting(message.chat.id, key, value)
+        except (sqlite3.Error, ValueError):
+            logger.exception(
+                "Could not save GUARD setting %s for chat %s",
+                key, message.chat.id,
+            )
+            await message.answer(
+                "ذخیره تنظیمات انجام نشد؛ وضعیت قبلی بدون تغییر باقی ماند."
+            )
+            return
+
+        actor = getattr(message, "sender_chat", None)
+        if actor is not None:
+            actor_id = getattr(actor, "id", None)
+        else:
+            actor_id = getattr(getattr(message, "from_user", None), "id", None)
+        audit_saved = True
+        try:
+            log_action(
+                message.chat.id, actor_id, None, command,
+                "setting={}".format(value),
+            )
+        except sqlite3.Error:
+            audit_saved = False
+            logger.exception(
+                "GUARD setting %s changed in chat %s but audit logging failed",
+                key, message.chat.id,
+            )
+
+        response = "{} {} شد.".format(
+            key, "روشن" if value == "1" else "خاموش"
+        )
+        if not audit_saved:
+            response += (
+                "\\n⚠️ تنظیم تغییر کرد، اما ثبت گزارش مدیریتی در پایگاه‌داده ناموفق بود."
+            )
+        await message.answer(response)
 
     return router
