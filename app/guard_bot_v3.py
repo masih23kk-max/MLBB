@@ -1,7 +1,9 @@
-"""Isolated aiogram 3 GUARD polling lifecycle.
+"""Isolated aiogram 3 GUARD polling launcher.
 
-The production entry point remains on aiogram 2 until GUARD and PLAYER have
-both completed migration and the VPS acceptance gate has passed.
+This is the entry point referenced by the prepared systemd template. It is
+not approved for live production use until migration parity and VPS acceptance
+have both passed; the legacy aiogram 2 launcher remains for regression and
+rollback reference during that gate.
 """
 import asyncio
 import logging
