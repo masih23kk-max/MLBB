@@ -18,6 +18,15 @@ class GuardHandlerTests(unittest.TestCase):
             for handler in dispatcher.message_handlers.handlers
         }
 
+    def setUp(self):
+        self._allowed_group_patcher = mock.patch.object(
+            guard_bot, "is_allowed_group", return_value=True
+        )
+        self._allowed_group_patcher.start()
+
+    def tearDown(self):
+        self._allowed_group_patcher.stop()
+
     def make_message(self, **overrides):
         values = {
             "chat": SimpleNamespace(id=-100123, title="Test", type="supergroup"),
@@ -210,7 +219,7 @@ class GuardHandlerTests(unittest.TestCase):
                 Bot(token="123456:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi")
             )
             handler = next(
-                item.callback for item in dispatcher.message_handlers.handlers
+                item.handler for item in dispatcher.message_handlers.handlers
                 if item.callback.__name__ == "new_members"
             )
             human = SimpleNamespace(is_bot=False, full_name="Test User")
