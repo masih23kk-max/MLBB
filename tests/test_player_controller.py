@@ -537,6 +537,15 @@ class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result)
         advance.assert_not_called()
         self.assertEqual(controller._observed[-1001], ("playing", 1))
+        self.assertEqual(controller._pending_advances[-1001], 1)
+
+        # Once the status probe recovers and confirms no active outgoing
+        # source, reconciliation safely processes the deferred event.
+        calls.probe_error = None
+        controller._advance_retry_after[-1001] = time.monotonic() - 1
+        await controller.reconcile_once()
+        advance.assert_called_once_with(-1001, 1)
+        self.assertNotIn(-1001, controller._pending_advances)
 
     async def test_stream_end_from_another_group_does_not_advance(self):
         self.controller.advance_func = Mock(return_value={"id": 2})
