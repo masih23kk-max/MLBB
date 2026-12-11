@@ -51,7 +51,15 @@ class ObserverFrameMonitor:
         self._user_to_ssrc = {}
 
     def set_participants(self, participants):
-        """Seed audio SSRC ownership from public GroupCallParticipant records."""
+        """Replace the SSRC ownership map from a fresh participant snapshot.
+
+        This is deliberately a replacement, not a merge: participants absent
+        from the authoritative snapshot must not retain stale SSRC ownership.
+        The method contains no await, so event-loop callbacks cannot interleave
+        with the clear-and-rebuild operation.
+        """
+        self._ssrc_to_user.clear()
+        self._user_to_ssrc.clear()
         for participant in participants or []:
             self.update_participant(participant, joined=True)
 
