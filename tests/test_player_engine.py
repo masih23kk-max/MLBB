@@ -2,7 +2,7 @@
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
-from app import group_access
+from app import group_access_common
 from app.player_engine import (
     PlayerEngineUnavailable,
     create_engine,
@@ -34,8 +34,8 @@ class PlayerEngineTests(unittest.IsolatedAsyncioTestCase):
     async def test_play_source_awaits_library_after_validation(self):
         engine = Mock()
         engine.play = AsyncMock(return_value="playing")
-        with patch.object(group_access, "ALLOWED_GROUP_ID", -100123), patch.object(
-            group_access, "ALLOWED_GROUP_IDS", frozenset()
+        with patch.object(group_access_common, "ALLOWED_GROUP_ID", -100123), patch.object(
+            group_access_common, "ALLOWED_GROUP_IDS", frozenset()
         ):
             result = await play_source(
                 engine, -100123, "  https://example.test/audio.mp3  "
