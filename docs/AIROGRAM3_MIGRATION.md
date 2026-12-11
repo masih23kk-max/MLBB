@@ -49,9 +49,11 @@ Security and behavior retained in the v3 implementation:
 - Admin commands fail closed when Telegram cannot verify an administrator.
   Anonymous group admins are accepted only when sender_chat.id equals the
   group ID; channel-originated senders cannot inherit a compatibility user.
-- Automatic moderation preserves the legacy safety policy: if Telegram's
-  admin lookup is unavailable, destructive auto-moderation is skipped rather
-  than risking deletion of an administrator's message.
+- Automatic moderation distinguishes verified admin, verified non-admin, and
+  unknown sender roles. If Telegram's admin lookup is unavailable, the result
+  is explicitly `None` (unknown), not `True` (admin); destructive auto-
+  moderation skips the message rather than risking deletion of an admin's
+  message. Admin-only commands continue to fail closed.
 - Moderation is serialized per group/target. Mute snapshots the exact
   pre-mute permissions; unmute restores only that snapshot and retains it when
   Telegram's outcome is uncertain. Ban/unban verify postconditions after
@@ -88,8 +90,19 @@ MTProto/WebRTC engine remains a separate process in app/player_service.py.
 
 ## Latest CI validation
 
-Latest successful push run: **#1117**, head
-`f9d6867526a29fe7c708de7db1201e8653abef8b`.
+Latest successful push run: **#1128**, head
+`b77442fd9e73f06017c9b1b20bd93ce3c4fe7103`.
+
+- Legacy regression suite: **542 tests passed, 127 version-gated skips** on
+  both Python 3.8 and Python 3.11.
+- Isolated aiogram 3.34.0 / Python 3.11: **139 tests passed** across the
+  shared-access adapter, GUARD Router/lifecycle, and PLAYER Router/lifecycle.
+- All four CI jobs passed, including the production dependency audit with no
+  known vulnerabilities reported.
+- GUARD moderation identity now has an explicit tri-state result: verified
+  admin, verified non-admin, or unknown after a Telegram API lookup failure.
+  Both legacy and aiogram 3 automatic filters skip destructive moderation for
+  unknown identities; privileged commands retain fail-closed authorization.
 
 - Legacy regression suite: **541 tests passed, 126 version-gated skips** on
   both Python 3.8 and Python 3.11. This includes six deployment-template
@@ -101,7 +114,7 @@ Latest successful push run: **#1117**, head
   - **25** PLAYER Router tests
   - **7** PLAYER polling-lifecycle tests
 
-All four CI jobs in run #1117 completed successfully, including the production dependency audit (no known vulnerabilities). The shared database suite tests four concurrent schema initializers, and the new online-backup suite verifies committed WAL data, excludes uncommitted transactions, checks integrity/foreign keys, enforces private permissions, and refuses symlink destinations. Both Python regression suites passed. The GUARD v3 role-lookup checks now fail closed for unexpected exceptions as well as normal Telegram API exceptions; target-role verification follows the same fail-closed rule. The AST parity tests
+All four CI jobs in run #1128 completed successfully, including the production dependency audit (no known vulnerabilities). The shared database suite tests four concurrent schema initializers, and the new online-backup suite verifies committed WAL data, excludes uncommitted transactions, checks integrity/foreign keys, enforces private permissions, and refuses symlink destinations. Both Python regression suites passed. The GUARD v3 role-lookup checks now fail closed for unexpected exceptions as well as normal Telegram API exceptions; target-role verification follows the same fail-closed rule. The AST parity tests
 compare the full command inventories from the legacy GUARD/PLAYER modules
 with the isolated v3 Routers; the deployment tests verify the systemd entry
 points, process separation, sandboxing, and explicit VPS/network/backup gates.
