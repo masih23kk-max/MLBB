@@ -37,6 +37,8 @@ GUARD currently registers:
 - `/warn`, `/warnlimit`, `/warns`, `/clearwarns`
 - `/addword`, `/delword`, `/words`
 - `/mute`, `/unmute`, `/ban`, `/unban`
+- new-member welcome messages and the bot's own membership changes
+- automatic text/media moderation filters (forward lock, blocked words, ads, links, spam, media lock)
 - text and media moderation filters
 
 PLAYER currently registers:
@@ -87,8 +89,8 @@ VPS acceptance gate.
 
 ## Latest isolated CI validation
 
-- Latest successful push run: **#920**, head `aa6e0e61650dd46200854260bfaf267653e12acb`.
+- Latest successful push run: #958 at head `01098a62dcbe9a08a2aa6b02ffcd2c57403402e9`.
 - Main suite: **474 tests passed, 85 skipped** on both Python 3.8 and Python 3.11.
 - Isolated aiogram 3.34.0 / Python 3.11 suite: **14 shared-access adapter tests** and **84 GUARD Router tests** passed.
-- The skipped legacy-matrix tests include aiogram 3-only router tests; those execute in the dedicated aiogram 3 job.
-- The v3 middleware and GUARD router are still isolated and are not attached to the production aiogram 2 entry point.
+- The 85 skips include aiogram 3-only router tests in the legacy aiogram 2 matrix; those tests run in the dedicated aiogram 3 job.
+- GUARD's isolated Router now covers admin commands, group settings, blocked words, warnings, mute/unmute, ban/unban, welcome/member updates, and automatic text/media moderation. It is not yet connected to the production polling entry point.
