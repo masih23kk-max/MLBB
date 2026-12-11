@@ -16,6 +16,9 @@ class GuardRouterV3Tests(unittest.TestCase):
     def setUp(self):
         from app import guard_router_v3
         self.module = guard_router_v3
+        allowlist = patch.object(self.module, "is_allowed_group", return_value=True)
+        allowlist.start()
+        self.addCleanup(allowlist.stop)
         self.router = guard_router_v3.create_guard_router()
 
     def make_message(self, sender_chat=None, user_id=55):
@@ -61,6 +64,13 @@ class GuardRouterV3Tests(unittest.TestCase):
         message = self.make_message()
         self.assertTrue(asyncio.run(self.module.is_group_admin(message)))
         message.bot.get_chat_member.assert_awaited_once_with(-100123, 55)
+
+
+    def test_non_allowlisted_group_is_denied_before_telegram_lookup(self):
+        message = self.make_message()
+        with patch.object(self.module, "is_allowed_group", return_value=False):
+            self.assertFalse(asyncio.run(self.module.is_group_admin(message)))
+        message.bot.get_chat_member.assert_not_awaited()
 
     def test_regular_member_is_not_admin(self):
         message = self.make_message()
