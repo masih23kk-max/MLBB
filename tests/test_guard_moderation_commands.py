@@ -134,7 +134,8 @@ class GuardModerationCommandTests(unittest.TestCase):
         )
         message.bot.get_chat.return_value = SimpleNamespace(permissions=None)
 
-        self.run_with_admin("unmute_user", message)
+        with mock.patch.object(guard_bot, "get_mute_permissions", return_value=None):
+            self.run_with_admin("unmute_user", message)
 
         message.bot.restrict_chat_member.assert_not_awaited()
         message.reply.assert_awaited_once()
@@ -161,11 +162,12 @@ class GuardModerationCommandTests(unittest.TestCase):
             )
         )
 
-        self.run_with_admin("unmute_user", message)
+        with mock.patch.object(guard_bot, "get_mute_permissions", return_value=None):
+            self.run_with_admin("unmute_user", message)
 
         message.bot.restrict_chat_member.assert_not_awaited()
         message.reply.assert_awaited_once()
-        self.assertIn("مجوزهای پیش‌فرض", message.reply.await_args.args[0])
+        self.assertIn("سابقه امن", message.reply.await_args.args[0])
 
     def test_unban_refuses_user_who_is_not_banned(self):
         target = SimpleNamespace(id=77, is_bot=False, full_name="Member")
