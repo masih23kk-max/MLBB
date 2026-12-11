@@ -82,3 +82,11 @@ all listed handlers are registered, allowlist and admin checks pass, membership
 updates still work, all existing behavior tests have equivalent coverage, and
 the full CI matrix is green. Live Telegram group-call tests remain a separate
 VPS acceptance gate.
+
+
+## Latest isolated CI validation
+
+- Latest successful PR run: #867 at head `39f61572b799427e19e19d370835f2b6d245ec3d`.
+- Main suite: **433 tests passed, 44 skipped** on both Python 3.8 and Python 3.11.
+- Isolated aiogram 3.34.0 / Python 3.11 suite: **14 shared-access adapter tests** and **43 GUARD Router tests** passed.
+- The 44 skips include the aiogram 3-only router tests in the legacy aiogram 2 matrix; those tests run in the dedicated aiogram 3 job.
