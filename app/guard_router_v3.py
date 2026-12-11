@@ -354,7 +354,7 @@ def create_guard_router():
         )
         if not audit_saved:
             response += (
-                "\\n⚠️ تنظیم تغییر کرد، اما ثبت گزارش مدیریتی در پایگاه‌داده ناموفق بود."
+                "\n⚠️ تنظیم تغییر کرد، اما ثبت گزارش مدیریتی در پایگاه‌داده ناموفق بود."
             )
         await message.answer(response)
 
