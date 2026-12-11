@@ -258,7 +258,7 @@ def build_dispatcher(bot):
             return
         await message.reply(
             "این مورد به‌عنوان مورد جاری ثبت شد: {}\n"
-            "سرویس پخش زنده در صورت فعال بودن، این مورد را اجرا می‌کند.".format(item["title"])
+            "سرویس پخش زنده در صورت فعال بودن، این مورد را اجرا می‌کند.".format(_truncate_telegram_title(item["title"]))
         )
 
     @dispatcher.message_handler(commands=["now"])
