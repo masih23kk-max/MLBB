@@ -83,7 +83,7 @@ async def run_observer(args):
     try:
         from telethon import TelegramClient
         from pytgcalls import PyTgCalls
-        from app.player_service import _restrict_session_file_permissions
+        from app.player_service import _start_telegram_client_securely
     except ImportError as exc:
         raise RuntimeError(
             "Install the optional runtime with pip install -r requirements-player.txt"
@@ -118,8 +118,7 @@ async def run_observer(args):
     calls = PyTgCalls(client)
     observer_call_may_be_active = False
     try:
-        await client.start()
-        _restrict_session_file_permissions(client)
+        await _start_telegram_client_securely(client)
         await calls.start()
         # record() may join the call before a later setup step raises.
         observer_call_may_be_active = True
