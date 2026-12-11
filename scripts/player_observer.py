@@ -96,18 +96,19 @@ async def run_observer(args):
         auto_reconnect=True, connection_retries=5, retry_delay=2,
     )
     calls = PyTgCalls(client)
-    started = False
+    observer_call_may_be_active = False
     try:
         await client.start()
         _restrict_session_file_permissions(client)
         await calls.start()
+        # record() may join the call before a later setup step raises.
+        observer_call_may_be_active = True
         monitor = await start_audio_observation(
             calls,
             args.chat_id,
             player_user_id=args.player_user_id,
             stale_after_seconds=args.stale_after,
         )
-        started = True
         logger.info(
             "Observer joined chat_id=%s for PLAYER user_id=%s",
             args.chat_id, args.player_user_id,
@@ -123,7 +124,7 @@ async def run_observer(args):
             )
             await asyncio.sleep(args.interval)
     finally:
-        if started:
+        if observer_call_may_be_active:
             try:
                 await calls.leave_call(args.chat_id)
             except Exception:
