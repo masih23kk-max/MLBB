@@ -10,7 +10,10 @@ import time
 class ObserverFrameMonitor:
     """Count incoming audio frames and optionally correlate them to one user."""
 
-    def __init__(self, chat_id, player_user_id=None, clock=None):
+    def __init__(
+        self, chat_id, player_user_id=None, clock=None,
+        stale_after_seconds=5.0,
+    ):
         if isinstance(chat_id, bool) or not isinstance(chat_id, int):
             raise ValueError("chat_id must be an integer")
         if player_user_id is not None and (
@@ -18,8 +21,15 @@ class ObserverFrameMonitor:
             or not isinstance(player_user_id, int)
         ):
             raise ValueError("player_user_id must be an integer")
+        if (
+            isinstance(stale_after_seconds, bool)
+            or not isinstance(stale_after_seconds, (int, float))
+            or stale_after_seconds <= 0
+        ):
+            raise ValueError("stale_after_seconds must be positive")
         self.chat_id = chat_id
         self.player_user_id = player_user_id
+        self.stale_after_seconds = float(stale_after_seconds)
         self._clock = clock or time.monotonic
         self.frame_count = 0
         self.player_frame_count = 0
@@ -124,13 +134,19 @@ class ObserverFrameMonitor:
             "unmatched_frame_count": self.unmatched_frame_count,
             "last_frame_age_seconds": age,
             "last_player_frame_age_seconds": player_age,
+            "stale_after_seconds": self.stale_after_seconds,
             "ssrcs": sorted(self.ssrcs),
             "player_ssrc": self._user_to_ssrc.get(self.player_user_id),
-            "receiving": self.frame_count > 0 and age is not None,
+            "receiving": (
+                self.frame_count > 0
+                and age is not None
+                and age <= self.stale_after_seconds
+            ),
             "player_receiving": (
                 self.player_user_id is not None
                 and self.player_frame_count > 0
                 and player_age is not None
+                and player_age <= self.stale_after_seconds
             ),
         }
 
