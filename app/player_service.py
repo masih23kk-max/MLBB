@@ -69,7 +69,10 @@ def build_runtime(api_id, api_hash, session_path, telegram_client_cls=None,
 
     session = Path(session_path)
     session.parent.mkdir(parents=True, exist_ok=True)
-    client = telegram_client_cls(str(session), api_id, api_hash)
+    client = telegram_client_cls(
+        str(session), api_id, api_hash,
+        auto_reconnect=True, connection_retries=5, retry_delay=2,
+    )
     calls = calls_cls(client)
     return client, calls
 
@@ -79,6 +82,7 @@ async def run_service(client, calls, wait_fn=None, controller=None):
     client_start_attempted = False
     controller_task = None
     wait_task = None
+    disconnect_task = None
     try:
         client_start_attempted = True
         await client.start()
@@ -87,21 +91,37 @@ async def run_service(client, calls, wait_fn=None, controller=None):
         logger.info("MLBB PLAYER live-call service started")
         if controller is not None:
             controller_task = asyncio.create_task(controller.run())
+        disconnected = getattr(client, "disconnected", None)
+        if disconnected is not None and hasattr(disconnected, "__await__"):
+            async def watch_disconnect():
+                try:
+                    await disconnected
+                except Exception as exc:
+                    raise RuntimeError(
+                        "Telegram client disconnected after reconnect attempts"
+                    ) from exc
+                raise RuntimeError("Telegram client disconnected unexpectedly")
+            disconnect_task = asyncio.create_task(watch_disconnect())
         wait_operation = wait_fn() if wait_fn is not None else asyncio.Event().wait()
         wait_task = asyncio.create_task(wait_operation)
+        watched_tasks = [wait_task]
         if controller_task is not None:
-            done, _ = await asyncio.wait(
-                (wait_task, controller_task),
-                return_when=asyncio.FIRST_COMPLETED,
-            )
-            if controller_task in done:
-                error = controller_task.exception()
-                if error is not None:
-                    raise error
-                raise RuntimeError("PLAYER controller stopped unexpectedly")
+            watched_tasks.append(controller_task)
+        if disconnect_task is not None:
+            watched_tasks.append(disconnect_task)
+        done, _ = await asyncio.wait(
+            watched_tasks, return_when=asyncio.FIRST_COMPLETED
+        )
+        if disconnect_task is not None and disconnect_task in done:
+            await disconnect_task
+        if controller_task is not None and controller_task in done:
+            error = controller_task.exception()
+            if error is not None:
+                raise error
+            raise RuntimeError("PLAYER controller stopped unexpectedly")
         await wait_task
     finally:
-        for task in (controller_task, wait_task):
+        for task in (controller_task, wait_task, disconnect_task):
             if task is not None and not task.done():
                 task.cancel()
         for task in (controller_task, wait_task):
