@@ -181,7 +181,7 @@ def register_observer_frame_handler(calls, monitor):
 
 
 async def start_audio_observation(
-    calls, chat_id, player_user_id=None
+    calls, chat_id, player_user_id=None, stale_after_seconds=5.0
 ):
     """Join/record a test call and correlate incoming audio to PLAYER's user ID.
 
@@ -190,7 +190,11 @@ async def start_audio_observation(
     SSRC; incoming Frame.ssrc values are correlated against it. Participant
     events keep this map current after joins, source changes, and departures.
     """
-    monitor = ObserverFrameMonitor(chat_id, player_user_id=player_user_id)
+    monitor = ObserverFrameMonitor(
+        chat_id,
+        player_user_id=player_user_id,
+        stale_after_seconds=stale_after_seconds,
+    )
     try:
         from pytgcalls.types import RecordStream
     except ImportError as exc:
