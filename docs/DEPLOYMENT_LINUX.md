@@ -80,12 +80,17 @@ live under `/var/lib/mlbb`, a systemd-managed state directory with mode 0700.
 
 - The current bot adapter is pinned to aiogram 2.25.1. The aiogram maintainers
   state that 2.x is no longer maintained and security fixes are released only
-  for the latest 3.x line. Treat migration to a supported aiogram 3.x release
-  as a production-readiness blocker. Do not upgrade the major version in place:
-  its dispatcher, filters, and startup APIs differ, so migrate in a dedicated
-  change with handler-by-handler regression tests and both bot polling tests.
-  See the maintainer security policy:
+  for the latest 3.x line. Treat migration to aiogram 3.x as a
+  production-readiness blocker. The current aiogram 3.34.0 release requires
+  Python >=3.11, so the production runtime must be Python 3.11 or newer; the
+  existing Python 3.8 CI job only protects compatibility of the current code
+  and must be retired or split when the migration lands. Do not upgrade the
+  major version in place: its dispatcher, filters, exception classes, and
+  startup APIs differ, so migrate in a dedicated change with handler-by-handler
+  regression tests and both bot polling tests.
+  References:
   https://github.com/aiogram/aiogram/blob/dev-3.x/SECURITY.md
+  https://docs.aiogram.dev/en/latest/
 
 - The units use restrictive systemd sandboxing and allow writes only to
   `/var/lib/mlbb`. Validate the exact PyTgCalls native runtime on the chosen
