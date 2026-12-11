@@ -15,6 +15,10 @@ from aiogram.filters import Command
 from aiogram.types import ChatMemberUpdated, ChatPermissions, Message
 
 from app.group_access_v3 import is_allowed_group
+from app.guard_filters import (
+    contains_link, contains_blocked_word, is_advertisement,
+    is_forwarded_message,
+)
 from app.moderation import build_unmute_permissions, parse_duration
 
 from app.guard_storage import (
@@ -22,7 +26,7 @@ from app.guard_storage import (
     set_setting, log_action, add_blocked_word, remove_blocked_word,
     list_blocked_words, add_warning, count_warnings, get_warning_history,
     clear_warnings, save_mute_permissions, get_mute_permissions,
-    delete_mute_permissions,
+    delete_mute_permissions, get_blocked_words, record_message,
 )
 
 logger = logging.getLogger(__name__)
@@ -161,6 +165,48 @@ def _is_protected_moderation_target(target, actor_id=None, member=None):
     return member is not None and getattr(member, "status", None) in (
         "creator", "administrator"
     )
+
+
+def _get_media_fingerprint(message):
+    for attribute in ("photo", "video", "document", "animation", "sticker", "voice", "audio", "video_note"):
+        media = getattr(message, attribute, None)
+        if media:
+            if isinstance(media, (list, tuple)):
+                media = media[-1] if media else None
+            unique_id = getattr(media, "file_unique_id", None)
+            if unique_id:
+                return "[media:{}]".format(unique_id)
+    return "[media:{}]".format(getattr(message, "content_type", "unknown"))
+
+
+async def _is_sender_admin(message):
+    sender_chat = getattr(message, "sender_chat", None)
+    if sender_chat is not None:
+        return getattr(sender_chat, "id", None) == message.chat.id
+    sender = getattr(message, "from_user", None)
+    if sender is None:
+        return False
+    try:
+        member = await message.bot.get_chat_member(message.chat.id, sender.id)
+        return getattr(member, "status", None) in ("creator", "administrator")
+    except TelegramAPIError as exc:
+        logger.warning(
+            "Could not verify sender role in chat %s; skipping moderation: %s",
+            message.chat.id, exc,
+        )
+        return True
+
+
+async def _safe_delete(message, action, details=""):
+    try:
+        await message.delete()
+    except (BadRequest, TelegramAPIError) as exc:
+        logger.info("Moderation delete failed in chat %s: %s", message.chat.id, exc)
+        return False
+    _safe_log_action(
+        message.chat.id, message.bot.id, _moderation_actor_id(message), action, details
+    )
+    return True
 
 
 def _reply_target(message, instruction=None):
