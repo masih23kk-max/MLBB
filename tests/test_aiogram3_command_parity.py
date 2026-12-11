@@ -88,6 +88,12 @@ class Aiogram3CommandParityTests(unittest.TestCase):
     def test_player_command_inventory_matches_legacy(self):
         self.assert_command_parity("app/player_bot.py", "app/player_router_v3.py")
 
+    def test_guard_membership_and_automatic_moderation_routes_exist(self):
+        source = (ROOT / "app/guard_router_v3.py").read_text(encoding="utf-8")
+        self.assertIn("@router.message(F.new_chat_members)", source)
+        self.assertIn("@router.my_chat_member()", source)
+        self.assertIn("@router.message(F.text)", source)
+        self.assertIn("F.content_type.in_(", source)
 
 if __name__ == "__main__":
     unittest.main()
