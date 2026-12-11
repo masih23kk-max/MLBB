@@ -1,4 +1,6 @@
 """Entry point and moderation handlers for MLBB GUARD."""
+import asyncio
+import functools
 import logging
 import sqlite3
 from datetime import datetime, timedelta
@@ -94,6 +96,44 @@ def get_moderation_actor_id(message):
     if from_user:
         return from_user.id
     return None
+
+_moderation_target_locks = {}
+
+
+def serialize_target_moderation(handler):
+    """Serialize mute/unmute/ban/unban for the same group member in this process.
+
+    Telegram moderation calls are external side effects. Without per-target
+    serialization, overlapping mute/unmute or ban/unban updates can complete
+    out of order and leave Telegram state inconsistent with our stored snapshot.
+    The reference count lets unused locks be removed without racing waiters.
+    """
+    @functools.wraps(handler)
+    async def wrapped(message, *args, **kwargs):
+        chat = getattr(message, "chat", None)
+        reply = getattr(message, "reply_to_message", None)
+        target = getattr(reply, "from_user", None) if reply else None
+        chat_id = getattr(chat, "id", None)
+        user_id = getattr(target, "id", None)
+        if chat_id is None or user_id is None:
+            return await handler(message, *args, **kwargs)
+
+        key = (chat_id, user_id)
+        entry = _moderation_target_locks.get(key)
+        if entry is None:
+            entry = {"lock": asyncio.Lock(), "users": 0}
+            _moderation_target_locks[key] = entry
+        entry["users"] += 1
+        try:
+            async with entry["lock"]:
+                return await handler(message, *args, **kwargs)
+        finally:
+            entry["users"] -= 1
+            if entry["users"] == 0 and _moderation_target_locks.get(key) is entry:
+                _moderation_target_locks.pop(key, None)
+
+    return wrapped
+
 
 def get_media_fingerprint(message):
     """Return a stable identity for media without a caption."""
@@ -590,6 +630,7 @@ def build_dispatcher(bot):
 
 
     @dispatcher.message_handler(commands=["mute"])
+    @serialize_target_moderation
     async def mute_user(message: types.Message):
         if not await require_admin(message):
             return
@@ -677,6 +718,7 @@ def build_dispatcher(bot):
             )
 
     @dispatcher.message_handler(commands=["unmute"])
+    @serialize_target_moderation
     async def unmute_user(message: types.Message):
         if not await require_admin(message):
             return
@@ -725,6 +767,7 @@ def build_dispatcher(bot):
 
 
     @dispatcher.message_handler(commands=["ban"])
+    @serialize_target_moderation
     async def ban_user(message: types.Message):
         if not await require_admin(message):
             return
@@ -758,6 +801,7 @@ def build_dispatcher(bot):
             await message.reply("مسدودسازی انجام نشد. دسترسی Restrict members ربات و وضعیت عضو را بررسی کن.")
 
     @dispatcher.message_handler(commands=["unban"])
+    @serialize_target_moderation
     async def unban_user(message: types.Message):
         if not await require_admin(message):
             return
