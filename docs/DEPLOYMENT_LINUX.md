@@ -69,8 +69,11 @@ live under `/var/lib/mlbb`, a systemd-managed state directory with mode 0700.
    ```
 
    It verifies both bot identities, group membership, and GUARD delete/restrict
-   permissions. It sends no messages and changes no Telegram settings. Do not
-   proceed if it reports a failure.
+   permissions. It does not validate `PLAYER_API_ID` / `PLAYER_API_HASH`, create
+   or authorize the Telethon session, or prove that the native PyTgCalls runtime
+   can join a real group call. Those checks belong to the separate live-call
+   acceptance stage below. It sends no messages and changes no Telegram
+   settings. Do not proceed if it reports a failure.
 
 7. Copy the three unit files from `deploy/systemd/` into
    `/etc/systemd/system/`, then reload systemd:
