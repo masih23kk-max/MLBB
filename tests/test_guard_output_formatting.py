@@ -46,6 +46,19 @@ class GuardOutputFormattingTests(unittest.TestCase):
         self.assertIn("… ادامه فهرست", result)
         self.assertNotIn("forged line", result)
 
+    def test_warning_history_is_bounded_and_normalized(self):
+        from app.guard_bot import format_warning_history
+
+        history = [
+            {"reason": ("🎵" * 300) + "\\nforged line", "created_at": "2026-12-11"}
+            for _ in range(5)
+        ]
+        result = format_warning_history(999, history)
+
+        self.assertLessEqual(len(result.encode("utf-16-le")) // 2, 3500)
+        self.assertNotIn("forged line", result)
+        self.assertIn("تعداد کل اخطارها: 999", result)
+
     def test_utf16_truncation_preserves_exact_boundary_without_ellipsis(self):
         from app.guard_bot import _truncate_utf16_text
 
