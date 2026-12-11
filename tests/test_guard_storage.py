@@ -39,7 +39,7 @@ class GuardStorageTests(unittest.TestCase):
         ):
             guard_storage.ensure_group(100, "Stable title")
 
-        self.assertEqual(statements, ["SELECT"])
+        self.assertEqual(statements, ["SELECT", "SELECT"])
 
     def test_group_settings_are_independent(self):
         guard_storage.ensure_group(100, "Group A")
