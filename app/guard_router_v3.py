@@ -147,15 +147,6 @@ async def reply_moderation_completion(message, success_text, audit_saved=True, w
 _moderation_target_locks = {}
 
 
-def _get_moderation_lock(chat_id, user_id):
-    key = (chat_id, user_id)
-    lock = _moderation_target_locks.get(key)
-    if lock is None:
-        lock = asyncio.Lock()
-        _moderation_target_locks[key] = lock
-    return lock
-
-
 def _is_protected_moderation_target(target, actor_id=None, member=None):
     if target is None or bool(getattr(target, "is_bot", False)):
         return True
@@ -219,14 +210,30 @@ def _reply_target(message, instruction=None):
     return reply.from_user
 
 def serialize_target_moderation(handler):
-    """Serialize state-changing moderation for each group/member pair."""
+    """Serialize per-target operations and release unused locks safely."""
     @functools.wraps(handler)
-    async def wrapped(message):
+    async def wrapped(message, *args, **kwargs):
+        chat = getattr(message, "chat", None)
         target = _reply_target(message)
-        if target is None:
-            return await handler(message)
-        async with _get_moderation_lock(message.chat.id, target.id):
-            return await handler(message)
+        chat_id = getattr(chat, "id", None)
+        user_id = getattr(target, "id", None)
+        if chat_id is None or user_id is None:
+            return await handler(message, *args, **kwargs)
+
+        key = (chat_id, user_id)
+        entry = _moderation_target_locks.get(key)
+        if entry is None:
+            entry = {"lock": asyncio.Lock(), "users": 0}
+            _moderation_target_locks[key] = entry
+        entry["users"] += 1
+        try:
+            async with entry["lock"]:
+                return await handler(message, *args, **kwargs)
+        finally:
+            entry["users"] -= 1
+            if entry["users"] == 0 and _moderation_target_locks.get(key) is entry:
+                _moderation_target_locks.pop(key, None)
+
     return wrapped
 
 
