@@ -5,6 +5,7 @@ account access and must remain private and excluded from version control.
 """
 import asyncio
 import logging
+import os
 from pathlib import Path
 
 from app.config import (
@@ -19,6 +20,22 @@ from app.player_controller import PlayerController, register_stream_end_handler
 
 
 logger = logging.getLogger(__name__)
+
+
+def _restrict_session_file_permissions(client):
+    """Restrict a file-backed Telethon authorization session on POSIX hosts."""
+    if os.name != "posix":
+        return
+    session = getattr(client, "session", None)
+    filename = getattr(session, "filename", None)
+    if not filename:
+        return
+    session_file = Path(filename)
+    if session_file.is_symlink():
+        raise RuntimeError("Refusing to change permissions on a symlinked Telegram session")
+    if session_file.is_file():
+        # The Telethon session contains the authorization key for the account.
+        os.chmod(session_file, 0o600)
 
 
 def build_runtime(api_id, api_hash, session_path, telegram_client_cls=None,
@@ -65,6 +82,7 @@ async def run_service(client, calls, wait_fn=None, controller=None):
     try:
         client_start_attempted = True
         await client.start()
+        _restrict_session_file_permissions(client)
         await calls.start()
         logger.info("MLBB PLAYER live-call service started")
         if controller is not None:
