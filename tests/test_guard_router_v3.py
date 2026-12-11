@@ -6,8 +6,6 @@ from unittest.mock import AsyncMock
 import aiogram
 from aiogram import Dispatcher
 
-from app.guard_router_v3 import GUARD_HELP_TEXT, create_guard_router
-
 
 @unittest.skipUnless(
     aiogram.__version__.split(".", 1)[0] == "3",
@@ -15,6 +13,8 @@ from app.guard_router_v3 import GUARD_HELP_TEXT, create_guard_router
 )
 class GuardRouterV3Tests(unittest.TestCase):
     def test_router_registers_and_attaches_to_dispatcher(self):
+        from app.guard_router_v3 import create_guard_router
+
         router = create_guard_router()
         dispatcher = Dispatcher()
         dispatcher.include_router(router)
@@ -24,6 +24,8 @@ class GuardRouterV3Tests(unittest.TestCase):
         self.assertEqual(len(router.message.handlers), 1)
 
     def test_start_help_handler_preserves_existing_help_response(self):
+        from app.guard_router_v3 import GUARD_HELP_TEXT, create_guard_router
+
         router = create_guard_router()
         handler = router.message.handlers[0].callback
         message = type("MessageStub", (), {})()
