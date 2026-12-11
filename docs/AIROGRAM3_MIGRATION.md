@@ -28,7 +28,7 @@ tests and rollback reference until live VPS acceptance is complete.
 
 app/guard_router_v3.py contains the isolated aiogram 3 Router. The full
 legacy command set has been compared with the v3 command set; no command names
-are missing.
+are missing. An AST-based regression test now compares every command decorator in both legacy modules against the corresponding v3 Router and checks that the GUARD membership/text/media routes remain registered.
 
 - Basic and read-only commands: /start, /help, /guard_status,
   /guard_permissions, /guard_stats, /modlog.
@@ -88,12 +88,12 @@ MTProto/WebRTC engine remains a separate process in app/player_service.py.
 
 ## Latest CI validation
 
-Latest successful push run: **#1049**, head
-`afc42378fe42ee5f3915262d5a23f6e69811cdf0`.
+Latest successful push run: **#1061**, head
+`e5f2abedc33d2180b9c634653944c78ceb910735`.
 
 - Legacy regression suite: **524 tests passed, 126 version-gated skips** on
   both Python 3.8 and Python 3.11. This includes six deployment-template
-  regression tests.
+  regression tests and three automated command-parity/route-presence tests.
 - Isolated aiogram 3.34.0 / Python 3.11:
   - **14** shared-access adapter tests
   - **86** GUARD Router tests
@@ -101,10 +101,10 @@ Latest successful push run: **#1049**, head
   - **25** PLAYER Router tests
   - **7** PLAYER polling-lifecycle tests
 
-All three CI jobs in run #1049 completed successfully. The deployment
-regression tests verify that the systemd templates use the isolated v3
-entry points, preserve process separation and sandboxing, and keep the
-VPS/network/backup acceptance gates explicit.
+All three CI jobs in run #1061 completed successfully. The AST parity tests
+compare the full command inventories from the legacy GUARD/PLAYER modules
+with the isolated v3 Routers; the deployment tests verify the systemd entry
+points, process separation, sandboxing, and explicit VPS/network/backup gates.
 
 ## Remaining acceptance gates
 
