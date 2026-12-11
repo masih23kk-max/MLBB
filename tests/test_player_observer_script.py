@@ -62,7 +62,7 @@ class PlayerObserverCliTests(unittest.TestCase):
 
     def test_cleanup_leaves_call_before_disconnecting(self):
         import asyncio
-        from unittest.mock import AsyncMock
+        from unittest.mock import AsyncMock, Mock
         from scripts.player_observer import cleanup_observer
 
         calls = Mock()
