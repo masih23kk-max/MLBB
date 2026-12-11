@@ -220,6 +220,17 @@ class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.controller._observed, {})
         self.assertEqual(self.controller._started_at, {})
 
+    async def test_shutdown_retries_transient_leave_failure(self):
+        self.states = [state()]
+        await self.controller.reconcile_once()
+        self.calls.leave_call.side_effect = [RuntimeError("temporary"), None]
+
+        await self.controller.shutdown()
+
+        self.assertEqual(self.calls.leave_call.await_count, 2)
+        self.calls.leave_call.assert_awaited_with(-1001)
+        self.assertEqual(self.controller._observed, {})
+
     async def test_call_removed_update_invalidates_observed_state_and_schedules_retry(self):
         self.states = [state()]
         await self.controller.reconcile_once()
