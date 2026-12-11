@@ -26,6 +26,16 @@ def ensure_observer_connected(client):
         )
 
 
+async def cleanup_observer(calls, client, chat_id, call_may_be_active):
+    """Attempt call cleanup but always disconnect the observer MTProto client."""
+    if call_may_be_active:
+        try:
+            await calls.leave_call(chat_id)
+        except Exception:
+            logger.exception("Observer could not leave the test voice chat")
+    await client.disconnect()
+
+
 def positive_int(value):
     try:
         parsed = int(value)
@@ -133,12 +143,9 @@ async def run_observer(args):
             )
             await asyncio.sleep(args.interval)
     finally:
-        if observer_call_may_be_active:
-            try:
-                await calls.leave_call(args.chat_id)
-            except Exception:
-                logger.exception("Observer could not leave the test voice chat")
-        await client.disconnect()
+        await cleanup_observer(
+            calls, client, args.chat_id, observer_call_may_be_active
+        )
 
 
 def main(argv=None):
