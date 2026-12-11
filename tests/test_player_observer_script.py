@@ -60,6 +60,51 @@ class PlayerObserverCliTests(unittest.TestCase):
             ensure_observer_connected(client)
         client.is_connected.assert_called_once_with()
 
+    def test_cleanup_leaves_call_before_disconnecting(self):
+        import asyncio
+        from unittest.mock import AsyncMock
+        from scripts.player_observer import cleanup_observer
+
+        calls = Mock()
+        calls.leave_call = AsyncMock()
+        client = Mock()
+        client.disconnect = AsyncMock()
+
+        asyncio.run(cleanup_observer(calls, client, -100123, True))
+
+        calls.leave_call.assert_awaited_once_with(-100123)
+        client.disconnect.assert_awaited_once_with()
+
+    def test_cleanup_disconnects_even_when_leaving_call_fails(self):
+        import asyncio
+        from unittest.mock import AsyncMock
+        from scripts.player_observer import cleanup_observer
+
+        calls = Mock()
+        calls.leave_call = AsyncMock(side_effect=RuntimeError("leave failed"))
+        client = Mock()
+        client.disconnect = AsyncMock()
+
+        asyncio.run(cleanup_observer(calls, client, -100123, True))
+
+        calls.leave_call.assert_awaited_once_with(-100123)
+        client.disconnect.assert_awaited_once_with()
+
+    def test_cleanup_skips_leave_when_no_call_was_started(self):
+        import asyncio
+        from unittest.mock import AsyncMock
+        from scripts.player_observer import cleanup_observer
+
+        calls = Mock()
+        calls.leave_call = AsyncMock()
+        client = Mock()
+        client.disconnect = AsyncMock()
+
+        asyncio.run(cleanup_observer(calls, client, -100123, False))
+
+        calls.leave_call.assert_not_awaited()
+        client.disconnect.assert_awaited_once_with()
+
 
 if __name__ == "__main__":
     unittest.main()
