@@ -35,7 +35,7 @@ class PlayerQueueDisplayTests(unittest.TestCase):
         item = {
             "id": 43,
             "media_type": "audio",
-            "title": "A song\\nFake second line",
+            "title": "A song\nFake second line",
             "requested_by": 123456789,
             "source": "https://media.example.test/private-track.mp3",
         }
