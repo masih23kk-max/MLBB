@@ -59,6 +59,46 @@ class PlayerServiceTests(unittest.IsolatedAsyncioTestCase):
             await service_task
         client.disconnect.assert_awaited_once_with()
 
+    async def test_connection_monitor_reconciles_after_transient_reconnect(self):
+        client = Mock()
+        client.is_connected = Mock(side_effect=[False, True])
+        controller = Mock()
+        controller.reconcile_once = AsyncMock()
+
+        task = asyncio.create_task(
+            player_service._watch_telethon_connection(
+                client, controller, interval=0.001
+            )
+        )
+        try:
+            await asyncio.sleep(0.01)
+        finally:
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+
+        controller.reconcile_once.assert_awaited_once_with()
+
+    async def test_connection_monitor_does_not_reconcile_without_reconnect(self):
+        client = Mock()
+        client.is_connected = Mock(side_effect=[True, True, True])
+        controller = Mock()
+        controller.reconcile_once = AsyncMock()
+
+        task = asyncio.create_task(
+            player_service._watch_telethon_connection(
+                client, controller, interval=0.001
+            )
+        )
+        try:
+            await asyncio.sleep(0.005)
+        finally:
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+
+        controller.reconcile_once.assert_not_awaited()
+
     async def test_run_service_starts_and_cleans_up_in_order(self):
         client = Mock()
         client.start = AsyncMock()
