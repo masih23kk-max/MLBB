@@ -138,6 +138,7 @@ class PlayerController:
                         self._started_at[chat_id] = time.monotonic()
                         await play_source(self.calls, chat_id, state["source"])
                         self._observed_volume.pop(chat_id, None)
+                        self._clear_volume_retry(chat_id)
                     elif previous_status == "paused":
                         await self.calls.resume(chat_id)
                 elif status == "paused":
@@ -159,6 +160,7 @@ class PlayerController:
                     try:
                         await self.calls.leave_call(chat_id)
                         self._observed_volume.pop(chat_id, None)
+                        self._clear_volume_retry(chat_id)
                     except Exception:
                         logger.exception("Could not leave group call %s; will retry", chat_id)
                         self._schedule_retry(chat_id)
