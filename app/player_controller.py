@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 
 class PlayerController:
-    """Poll per-group state and apply changes to real group-call streams."""
+    """Poll per-group state and apply changes to the call engine."""
 
     def __init__(self, calls, state_loader=None, advance_func=None, interval=0.75):
         if calls is None:
@@ -62,9 +62,8 @@ class PlayerController:
                         logger.error("Group %s has incomplete current-item metadata", chat_id)
                         continue
                     if previous is None or previous_status == "idle" or previous_item_id != item_id:
-                        # PyTgCalls stream-end updates contain the chat ID, not
-                        # the ended item ID. Briefly suppress transition events
-                        # so an old stream cannot skip the newly-started item.
+                        # Stream-end events identify the chat, not the queue item.
+                        # Suppress an event briefly while a replacement stream starts.
                         self._started_at[chat_id] = time.monotonic()
                         await play_source(self.calls, chat_id, state["source"])
                         self._observed_volume.pop(chat_id, None)
@@ -77,6 +76,11 @@ class PlayerController:
                     if previous is None:
                         await play_source(self.calls, chat_id, state["source"])
                         self._observed_volume.pop(chat_id, None)
+                        # Record the successfully started stream before pausing.
+                        # If pause fails, the next poll retries pause instead of
+                        # issuing play again and restarting the same media.
+                        self._observed[chat_id] = ("playing", item_id)
+                        self._started_at[chat_id] = time.monotonic()
                         await self.calls.pause(chat_id)
                     elif previous_status == "playing":
                         await self.calls.pause(chat_id)
@@ -85,7 +89,6 @@ class PlayerController:
                         await self.calls.leave_call(chat_id)
                         self._observed_volume.pop(chat_id, None)
                     except Exception:
-                        # Keep the previous active state so the next poll retries.
                         logger.exception("Could not leave group call %s; will retry", chat_id)
                         continue
                 if status in ("playing", "paused"):
@@ -100,7 +103,6 @@ class PlayerController:
             except Exception:
                 logger.exception("Could not apply PLAYER state for chat %s", chat_id)
 
-        # If a group row disappeared, release any call still tracked in memory.
         for chat_id, previous in list(self._observed.items()):
             if chat_id not in current_chat_ids:
                 if previous[0] in ("playing", "paused"):
