@@ -53,7 +53,7 @@ class GuardRouterV3Tests(unittest.TestCase):
         dispatcher.include_router(self.router)
         self.assertIs(self.router.parent_router, dispatcher)
         self.assertEqual(self.router.name, "mlbb_guard")
-        self.assertEqual(len(self.router.message.handlers), 11)
+        self.assertEqual(len(self.router.message.handlers), 13)
 
     def test_start_help_handler_preserves_existing_help_response(self):
         from app.guard_router_v3 import GUARD_HELP_TEXT
