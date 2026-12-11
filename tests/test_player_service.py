@@ -34,9 +34,30 @@ class PlayerServiceTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result, ("client", "calls"))
             self.assertTrue(session_path.parent.is_dir())
         client_cls.assert_called_once_with(
-            str(session_path), 12345, "1234567890abcdef1234567890abcdef"
+            str(session_path), 12345, "1234567890abcdef1234567890abcdef",
+            auto_reconnect=True, connection_retries=5, retry_delay=2,
         )
         calls_cls.assert_called_once_with("client")
+
+    async def test_run_service_fails_loudly_after_telethon_disconnects(self):
+        client = Mock()
+        client.start = AsyncMock()
+        client.disconnect = AsyncMock()
+        client.disconnected = asyncio.get_running_loop().create_future()
+        calls = Mock()
+        calls.start = AsyncMock()
+
+        async def keep_waiting():
+            await asyncio.Event().wait()
+
+        service_task = asyncio.create_task(
+            run_service(client, calls, keep_waiting)
+        )
+        await asyncio.sleep(0)
+        client.disconnected.set_result(None)
+        with self.assertRaisesRegex(RuntimeError, "disconnected unexpectedly"):
+            await service_task
+        client.disconnect.assert_awaited_once_with()
 
     async def test_run_service_starts_and_cleans_up_in_order(self):
         client = Mock()
