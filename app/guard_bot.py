@@ -613,8 +613,11 @@ def build_dispatcher(bot):
             if is_protected_moderation_target(target, get_moderation_actor_id(message), target_member):
                 await message.reply("امکان بی‌صدا کردن مدیران گروه وجود ندارد.")
                 return
-            if not is_active_group_member(target_member):
-                await message.reply("این کاربر در حال حاضر عضو فعال گروه نیست.")
+            if getattr(target_member, "status", None) != "member":
+                await message.reply(
+                    "این کاربر از قبل محدودیت یا وضعیت عضویت ویژه دارد؛ "
+                    "برای حفظ دسترسی‌های اختصاصی او، سکوت جدید انجام نشد."
+                )
                 return
             # Save the group's effective defaults before applying the mute.
             # Unmute must restore this exact snapshot, not newer defaults that
