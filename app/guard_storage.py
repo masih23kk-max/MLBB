@@ -33,12 +33,33 @@ _MUTE_PERMISSION_KEYS = frozenset((
 ))
 
 
+_MUTE_BASE_PERMISSION_KEYS = frozenset((
+    "can_send_messages",
+    "can_send_polls",
+    "can_send_other_messages",
+    "can_add_web_page_previews",
+))
+_MUTE_GRANULAR_PERMISSION_KEYS = frozenset((
+    "can_send_audios",
+    "can_send_documents",
+    "can_send_photos",
+    "can_send_videos",
+    "can_send_video_notes",
+    "can_send_voice_notes",
+))
+
+
 def _valid_mute_permissions(value):
-    """Accept only known Telegram permission fields with actual bool values."""
+    """Accept only complete legacy or modern Telegram permission snapshots."""
+    if not isinstance(value, dict):
+        return False
+    keys = set(value)
+    valid_shapes = (
+        _MUTE_BASE_PERMISSION_KEYS | _MUTE_GRANULAR_PERMISSION_KEYS,
+        _MUTE_BASE_PERMISSION_KEYS | {"can_send_media_messages"},
+    )
     return (
-        isinstance(value, dict)
-        and bool(value)
-        and set(value).issubset(_MUTE_PERMISSION_KEYS)
+        keys in valid_shapes
         and all(type(permission) is bool for permission in value.values())
     )
 
