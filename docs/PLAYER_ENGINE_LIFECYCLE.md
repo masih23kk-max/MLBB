@@ -46,18 +46,28 @@ the source revision used for the pinned 3.0.1 release.
   [NTgCalls capture callback](https://github.com/pytgcalls/ntgcalls/blob/80e7de2308052ec64b2579c7809f6dfe3a2b97fd/ntgcalls/src/media/stream_manager.cpp#L522-L565).
 - The repository now includes an opt-in observer primitive in
   `app/player_observer.py`. A separate authenticated PyTgCalls client can call
-  `start_audio_observation(calls, chat_id)`, which registers the incoming
-  microphone-frame filter before calling `record(chat_id,
-  RecordStream(audio=True))`. The monitor retains only a frame count,
-  last-receive monotonic timestamp, and observed SSRC identifiers; it does not
-  retain or log audio payloads. It ignores updates for other chats and exposes
-  a metadata-only snapshot. This is an acceptance-test building block, not a
-  production watchdog: it does not yet identify which SSRC belongs to PLAYER,
-  manage observer credentials/process lifecycle, or trigger automatic restart.
-  Use a dedicated test group with only the PLAYER and observer accounts when
-  validating sender correlation. A successful receive proves frames reached
-  the observer's recording sink, not that every participant heard intelligible
+  `start_audio_observation(calls, chat_id, player_user_id)`. It registers
+  incoming microphone-frame and participant-update handlers before calling
+  `record(chat_id, RecordStream(audio=True))`, then seeds the map from the
+  public `get_participants()` result. In the pinned 3.0.1 API,
+  `GroupCallParticipant.source` is the participant's audio SSRC and incoming
+  `Frame.ssrc` is the frame source identifier. JOINED/UPDATED/LEFT/KICKED
+  events keep this mapping current; frame counts are attributed to PLAYER only
+  when the incoming SSRC maps to the configured Telegram user ID. The monitor
+  retains only counters, monotonic timestamps, and SSRC identifiers; it never
+  retains or logs audio payloads. It ignores updates for other chats and
+  exposes metadata-only health snapshots. This is an acceptance-test building
+  block, not a production watchdog: missed participant updates can leave the
+  cache stale, observer credentials/process lifecycle are not managed, and no
+  automatic restart is triggered. Use a dedicated test group with only PLAYER
+  and observer accounts for initial validation. A successful receive proves
+  frames reached the observer's recording sink and correlated to PLAYER's
+  reported audio source; it does not prove every participant heard intelligible
   sound. Live Telegram testing is still required.
+  See the pinned
+  [participant model](https://github.com/pytgcalls/pytgcalls/blob/8a4310a658af6426a09eb6cd33ef489550ed0d67/pytgcalls/types/chats/group_call_participant.py),
+  [frame model](https://github.com/pytgcalls/pytgcalls/blob/8a4310a658af6426a09eb6cd33ef489550ed0d67/pytgcalls/types/stream/frame.py),
+  and [participant SSRC mapping](https://github.com/pytgcalls/pytgcalls/blob/8a4310a658af6426a09eb6cd33ef489550ed0d67/pytgcalls/methods/internal/handle_request_participants.py).
 - PyTgCalls 3.0.1 declares `ntgcalls>=3.0.2,<4.0.0` rather than an exact
   native dependency version. A deployment lockfile should pin the resolved
   native wheel and its hash for repeatable builds.
