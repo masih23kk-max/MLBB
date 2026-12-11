@@ -46,7 +46,7 @@ class GuardRouterV3Tests(unittest.TestCase):
         dispatcher.include_router(self.router)
         self.assertIs(self.router.parent_router, dispatcher)
         self.assertEqual(self.router.name, "mlbb_guard")
-        self.assertEqual(len(self.router.message.handlers), 5)
+        self.assertEqual(len(self.router.message.handlers), 6)
 
     def test_start_help_handler_preserves_existing_help_response(self):
         from app.guard_router_v3 import GUARD_HELP_TEXT
@@ -213,6 +213,66 @@ class GuardRouterV3Tests(unittest.TestCase):
             asyncio.run(self.handler("show_moderation_log")(message))
         get_log.assert_called_once_with(-100123, 10)
         self.assertIn("هنوز رویداد مدیریتی", message.answer.await_args.args[0])
+
+
+    def test_toggle_settings_updates_setting_and_audits_actor(self):
+        message = self.make_message()
+        message.text = "/antilink_on@MLBBGuardBot"
+        with patch.object(self.module, "ensure_group") as ensure, patch.object(
+            self.module, "set_setting"
+        ) as set_setting, patch.object(self.module, "log_action") as log:
+            asyncio.run(self.handler("toggle_settings")(message))
+        ensure.assert_called_once_with(-100123, "Test")
+        set_setting.assert_called_once_with(-100123, "antilink_enabled", "1")
+        log.assert_called_once_with(
+            -100123, 55, None, "antilink_on", "setting=1"
+        )
+        self.assertIn("روشن شد", message.answer.await_args.args[0])
+
+    def test_toggle_settings_records_anonymous_group_actor(self):
+        message = self.make_message(sender_chat=SimpleNamespace(id=-100123))
+        message.text = "/guard_off"
+        with patch.object(self.module, "ensure_group"), patch.object(
+            self.module, "set_setting"
+        ), patch.object(self.module, "log_action") as log:
+            asyncio.run(self.handler("toggle_settings")(message))
+        self.assertEqual(log.call_args.args[1], -100123)
+
+    def test_toggle_settings_denies_non_admin_before_writing(self):
+        message = self.make_message()
+        message.bot.get_chat_member.return_value = SimpleNamespace(status="member")
+        with patch.object(self.module, "set_setting") as set_setting, patch.object(
+            self.module, "log_action"
+        ) as log:
+            asyncio.run(self.handler("toggle_settings")(message))
+        set_setting.assert_not_called()
+        log.assert_not_called()
+
+    def test_toggle_settings_reports_database_write_failure(self):
+        import sqlite3
+        message = self.make_message()
+        message.text = "/welcome_off"
+        with patch.object(self.module, "ensure_group"), patch.object(
+            self.module, "set_setting", side_effect=sqlite3.OperationalError("offline")
+        ) as set_setting, patch.object(self.module, "log_action") as log:
+            asyncio.run(self.handler("toggle_settings")(message))
+        set_setting.assert_called_once()
+        log.assert_not_called()
+        self.assertIn("ذخیره تنظیمات انجام نشد", message.answer.await_args.args[0])
+
+    def test_toggle_settings_warns_when_audit_write_fails_after_setting_change(self):
+        import sqlite3
+        message = self.make_message()
+        message.text = "/adfilter_off"
+        with patch.object(self.module, "ensure_group"), patch.object(
+            self.module, "set_setting"
+        ) as set_setting, patch.object(
+            self.module, "log_action", side_effect=sqlite3.OperationalError("offline")
+        ) as log:
+            asyncio.run(self.handler("toggle_settings")(message))
+        set_setting.assert_called_once_with(-100123, "adfilter_enabled", "0")
+        log.assert_called_once()
+        self.assertIn("تغییر کرد، اما ثبت گزارش", message.answer.await_args.args[0])
 
 
 if __name__ == "__main__":
