@@ -5,7 +5,11 @@ import time
 
 from app import player_storage
 from app.group_access import is_allowed_group
-from app.player_engine import play_source
+from app.player_engine import (
+    PlayerEngineHealthError,
+    get_engine_capture_statuses,
+    play_source,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -31,6 +35,10 @@ class PlayerController:
         self._advance_retry_attempts = {}
         self._advance_retry_after = {}
         self._pending_advances = {}
+        self._engine_probe_failures = 0
+        self._engine_probe_max_failures = 3
+        self._engine_probe_timeout = 2.0
+        self._engine_probe_grace_until = {}
         self.retry_base_delay = 1.0
         self.retry_max_delay = 30.0
         self.stream_transition_guard = 1.5
@@ -76,6 +84,7 @@ class PlayerController:
             self._started_at.pop(chat_id, None)
             self._observed_volume.pop(chat_id, None)
             self._clear_volume_retry(chat_id)
+            self._engine_probe_grace_until.pop(chat_id, None)
             self._schedule_retry(chat_id)
             logger.warning(
                 "PLAYER call ended or was removed for chat %s; playback will be reconciled",
@@ -133,6 +142,30 @@ class PlayerController:
                     chat_id,
                 )
         states = self.state_loader()
+        engine_capture_statuses = None
+        if any(
+            is_allowed_group(state["chat_id"])
+            and state["status"] in ("playing", "paused")
+            for state in states
+        ):
+            try:
+                engine_capture_statuses = await asyncio.wait_for(
+                    get_engine_capture_statuses(self.calls),
+                    timeout=self._engine_probe_timeout,
+                )
+                if engine_capture_statuses is not None:
+                    self._engine_probe_failures = 0
+            except Exception as exc:
+                self._engine_probe_failures += 1
+                logger.exception(
+                    "PLAYER public engine-status probe failed (%s/%s)",
+                    self._engine_probe_failures,
+                    self._engine_probe_max_failures,
+                )
+                if self._engine_probe_failures >= self._engine_probe_max_failures:
+                    raise PlayerEngineHealthError(
+                        "PLAYER engine status probe repeatedly failed"
+                    ) from exc
         current_chat_ids = set()
         for state in states:
             chat_id = state["chat_id"]
@@ -160,6 +193,7 @@ class PlayerController:
                 self._observed_volume.pop(chat_id, None)
                 self._clear_retry(chat_id)
                 self._clear_volume_retry(chat_id)
+                self._engine_probe_grace_until.pop(chat_id, None)
                 continue
             current_chat_ids.add(chat_id)
             status = state["status"]
@@ -171,6 +205,26 @@ class PlayerController:
             previous = self._observed.get(chat_id)
             previous_status = previous[0] if previous else None
             previous_item_id = previous[1] if previous else None
+            capture_status = (
+                engine_capture_statuses.get(chat_id)
+                if engine_capture_statuses is not None else None
+            )
+            if engine_capture_statuses is not None and status in ("playing", "paused"):
+                grace_until = self._engine_probe_grace_until.get(chat_id, 0)
+                if capture_status not in ("ACTIVE", "PAUSED"):
+                    if time.monotonic() >= grace_until:
+                        previous = None
+                        previous_status = None
+                        previous_item_id = None
+                elif previous is not None and previous_item_id == item_id:
+                    if status == "playing":
+                        previous_status = (
+                            "paused" if capture_status == "PAUSED" else "playing"
+                        )
+                    else:
+                        previous_status = (
+                            "paused" if capture_status == "PAUSED" else "playing"
+                        )
 
             try:
                 if status == "playing":
@@ -182,6 +236,9 @@ class PlayerController:
                         # Suppress an event briefly while a replacement stream starts.
                         self._started_at[chat_id] = time.monotonic()
                         await play_source(self.calls, chat_id, state["source"])
+                        self._engine_probe_grace_until[chat_id] = (
+                            time.monotonic() + 3.0
+                        )
                         self._observed_volume.pop(chat_id, None)
                         self._clear_volume_retry(chat_id)
                     elif previous_status == "paused":
@@ -190,8 +247,11 @@ class PlayerController:
                     if item_id is None or not state["source"]:
                         logger.error("Group %s has incomplete paused-item metadata", chat_id)
                         continue
-                    if previous is None:
+                    if previous is None or previous_item_id != item_id:
                         await play_source(self.calls, chat_id, state["source"])
+                        self._engine_probe_grace_until[chat_id] = (
+                            time.monotonic() + 3.0
+                        )
                         self._observed_volume.pop(chat_id, None)
                         # Record the successfully started stream before pausing.
                         # If pause fails, the next poll retries pause instead of
@@ -201,11 +261,15 @@ class PlayerController:
                         await self.calls.pause(chat_id)
                     elif previous_status == "playing":
                         await self.calls.pause(chat_id)
-                elif status == "idle" and previous_status in ("playing", "paused"):
+                elif status == "idle" and (
+                    previous_status in ("playing", "paused")
+                    or capture_status in ("ACTIVE", "PAUSED")
+                ):
                     try:
                         await self.calls.leave_call(chat_id)
                         self._observed_volume.pop(chat_id, None)
                         self._clear_volume_retry(chat_id)
+                        self._engine_probe_grace_until.pop(chat_id, None)
                     except Exception:
                         logger.exception("Could not leave group call %s; will retry", chat_id)
                         self._schedule_retry(chat_id)
@@ -246,6 +310,7 @@ class PlayerController:
                 self._observed_volume.pop(chat_id, None)
                 self._clear_retry(chat_id)
                 self._clear_volume_retry(chat_id)
+                self._engine_probe_grace_until.pop(chat_id, None)
 
     async def handle_stream_end(self, chat_id):
         """Advance the queue only if this event belongs to the current item."""
@@ -309,12 +374,17 @@ class PlayerController:
             self._advance_retry_attempts.clear()
             self._advance_retry_after.clear()
             self._pending_advances.clear()
+            self._engine_probe_grace_until.clear()
+            self._engine_probe_failures = 0
 
     async def run(self):
         """Continuously synchronize the database state with Telegram calls."""
         while True:
             try:
                 await self.reconcile_once()
+            except PlayerEngineHealthError:
+                logger.exception("PLAYER engine health probe is unavailable; stopping service")
+                raise
             except Exception:
                 logger.exception("PLAYER controller reconciliation failed")
             await asyncio.sleep(self.interval)
