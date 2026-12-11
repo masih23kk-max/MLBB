@@ -69,7 +69,7 @@ class PlayerQueueDisplayTests(unittest.TestCase):
         from app.player_bot import _truncate_telegram_title
 
         self.assertEqual(
-            _truncate_telegram_title("  Safe title\\nFake command  "),
+            _truncate_telegram_title("  Safe title\nFake command  "),
             "Safe title Fake command",
         )
         long_title = _truncate_telegram_title("🎵" * 3000)
