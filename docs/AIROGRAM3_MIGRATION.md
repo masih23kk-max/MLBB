@@ -72,7 +72,7 @@ PLAYER currently registers:
 2. **Shared access adapter started:** `app/group_access_v3.py` implements the aiogram 3 update-middleware callable contract without importing the aiogram 2 adapter. `tests/test_group_access_v3.py` covers allowed/unlisted groups, private chats, channels, callbacks, inline callbacks, edited messages, membership updates, missing group context, and registration on a real aiogram 3 Dispatcher.
 3. **GUARD migration started in isolation:** `app/guard_router_v3.py` provides an aiogram 3 Router for `/start`, `/help`, `/guard_status`, `/guard_permissions`, `/guard_stats`, `/modlog`, the settings on/off commands, `/addword`, `/delword`, `/words`, `/warn`, `/warnlimit`, `/warns`, `/clearwarns`, `/mute`, `/unmute`, `/ban`, and `/unban`, plus new-member welcome and bot-membership observers and text/media moderation filters. Its command-level admin check independently verifies the configured group allowlist and Telegram membership, accepts anonymous admin identity only when `sender_chat.id` matches the group, rejects channel-originated sender chats, and fails closed on Telegram API errors. Status, group statistics, and moderation-log reads are scoped to the current group; the moderation log retains its input bounds and UTF-16-safe single-line output. Permission inspection reports Telegram's actual bot role and capabilities. Blocked-word commands use group-scoped storage, validate 60-character input, attribute anonymous-admin actions to the group sender-chat ID, and report audit failures without falsely claiming that the change was rolled back. Warning commands verify the target's live group membership, refuse bots/self/admins/inactive users, preserve per-group warning history and limits, and fail closed when Telegram cannot verify the target role. Mute/unmute preserve exact pre-mute permissions and retain snapshots when Telegram outcomes are ambiguous; ban/unban verify postconditions after ambiguous API responses. Per-target serialization prevents overlapping state changes for the same member. Their output is normalized and bounded by Telegram UTF-16 message units. `tests/test_guard_router_v3.py` covers registration, authorization boundaries, storage reads/writes, output formatting, bounded inputs, audit failures, and Telegram failures. The v3 Router and middleware remain isolated and are not attached to the production GUARD or PLAYER entry point yet.
 4. Migrate remaining GUARD callbacks and complete the lifecycle/startup integration while retaining existing authorization checks and moderation semantics.
-5. Introduce a separate Router for PLAYER and migrate its queue/playback commands.
+5. Complete behavior parity review for the isolated PLAYER Router and verify both v3 polling lifecycles under realistic startup/shutdown failures.
 6. Replace both executor-based entry points with explicit async polling lifecycle. Confirm shutdown closes each bot session cleanly.
 7. Update test fixtures and mocks to aiogram 3 models; do not delete or skip behavior tests to make the suite green.
 8. Retire Python 3.8 from CI after the dependency migration; keep Python 3.11+ coverage and add the production-supported version(s).
@@ -89,8 +89,8 @@ VPS acceptance gate.
 
 ## Latest isolated CI validation
 
-- Latest successful push run: **#958**, head `01098a62dcbe9a08a2aa6b02ffcd2c57403402e9`.
-- Main suite: **474 tests passed, 85 skipped** on both Python 3.8 and Python 3.11.
-- Isolated aiogram 3.34.0 / Python 3.11 suite: **14 shared-access adapter tests** and **84 GUARD Router tests** passed.
-- The skipped legacy-matrix tests include aiogram 3-only router tests; those execute in the dedicated aiogram 3 job.
-- The v3 middleware and GUARD router remain isolated and are not attached to the production aiogram 2 entry point.
+- Latest successful push run: #1003 at head `a6a2b643793fe6aa78005c80bb5fcc4ca5060fa6`.
+- Main suite: **510 tests passed, 121 skipped** on both Python 3.8 and Python 3.11.
+- Isolated aiogram 3.34.0 / Python 3.11 suite: **14 shared-access adapter tests**, **84 GUARD Router tests**, **7 GUARD lifecycle tests**, **22 PLAYER Router tests**, and **7 PLAYER lifecycle tests** passed.
+- Skips in the legacy aiogram 2 matrix include tests specifically gated for aiogram 3; those run in the dedicated job.
+- Both isolated v3 polling entry points exist and have startup/shutdown tests. Neither is wired into the existing production entry points yet; the production GUARD/PLAYER bots remain on aiogram 2 until the full parity and acceptance gates are met.
