@@ -328,6 +328,55 @@ class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
         self.calls.change_volume_call.assert_not_awaited()
         self.assertNotIn(-1002, self.controller._observed)
 
+    async def test_stream_end_database_failure_is_retried_by_reconciliation(self):
+        self.states = [state()]
+        await self.controller.reconcile_once()
+        self.controller._started_at[-1001] = time.monotonic() - 2
+        next_state = state(item_id=2, source="https://example.test/next.mp3")
+
+        def advance(chat_id, expected_item_id):
+            self.assertEqual((chat_id, expected_item_id), (-1001, 1))
+            self.states = [next_state]
+            return {"id": 2}
+
+        self.controller.advance_func = Mock(
+            side_effect=[RuntimeError("temporary database failure"), advance(-1001, 1)]
+        )
+        result = await self.controller.handle_stream_end(-1001)
+
+        self.assertFalse(result)
+        self.assertEqual(self.controller._pending_advances[-1001], 1)
+        self.assertEqual(self.controller.advance_func.call_count, 1)
+
+        self.controller._advance_retry_after[-1001] = time.monotonic() - 1
+        await self.controller.reconcile_once()
+
+        self.assertEqual(self.controller.advance_func.call_count, 2)
+        self.assertNotIn(-1001, self.controller._pending_advances)
+        self.assertEqual(self.controller._observed[-1001], ("playing", 2))
+        self.calls.play.assert_awaited_with(
+            -1001, "https://example.test/next.mp3"
+        )
+
+    async def test_pending_stream_end_advance_is_discarded_when_item_is_stale(self):
+        self.states = [state()]
+        await self.controller.reconcile_once()
+        self.controller._started_at[-1001] = time.monotonic() - 2
+        self.controller.advance_func = Mock(
+            side_effect=[RuntimeError("temporary database failure"), False]
+        )
+
+        await self.controller.handle_stream_end(-1001)
+        self.states = [state(item_id=2, source="https://example.test/skipped.mp3")]
+        self.controller._advance_retry_after[-1001] = time.monotonic() - 1
+        await self.controller.reconcile_once()
+
+        self.assertNotIn(-1001, self.controller._pending_advances)
+        self.assertEqual(self.controller._observed[-1001], ("playing", 2))
+        self.calls.play.assert_awaited_with(
+            -1001, "https://example.test/skipped.mp3"
+        )
+
     async def test_stream_end_from_another_group_does_not_advance(self):
         self.controller.advance_func = Mock(return_value={"id": 2})
         result = await self.controller.handle_stream_end(-1002)
