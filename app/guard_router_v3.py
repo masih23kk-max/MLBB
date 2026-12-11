@@ -11,7 +11,9 @@ from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import Command
 from aiogram.types import Message
 
-from app.guard_storage import ensure_group, get_setting
+from app.guard_storage import (
+    ensure_group, get_setting, get_group_stats, get_moderation_log,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +26,47 @@ def get_bot_permission_status(member):
         "can_delete_messages": bool(getattr(member, "can_delete_messages", False)),
         "can_restrict_members": bool(getattr(member, "can_restrict_members", False)),
     }
+
+
+def _truncate_utf16_text(value, max_units):
+    """Normalize untrusted text and truncate it within Telegram UTF-16 units."""
+    normalized = " ".join(str(value or "").split())
+    total_units = len(normalized.encode("utf-16-le")) // 2
+    if total_units <= max_units:
+        return normalized
+    units = 0
+    kept = []
+    for character in normalized:
+        character_units = 2 if ord(character) > 0xFFFF else 1
+        if units + character_units > max_units - 1:
+            break
+        kept.append(character)
+        units += character_units
+    return "".join(kept) + "…"
+
+
+def format_moderation_log(entries, max_utf16_units=3500):
+    """Format untrusted moderation details as bounded, single-line entries."""
+    header = "آخرین رویدادهای مدیریتی:"
+    lines = [header]
+    used_units = len(header.encode("utf-16-le")) // 2
+    for index, entry in enumerate(entries, 1):
+        action = _truncate_utf16_text(entry.get("action", ""), 80)
+        timestamp = _truncate_utf16_text(entry.get("created_at", ""), 40)
+        detail = _truncate_utf16_text(entry.get("details", ""), 160)
+        line = "{}. {} | {}".format(index, action, timestamp)
+        if detail:
+            line += " | " + detail
+        line_units = len(line.encode("utf-16-le")) // 2
+        if used_units + 1 + line_units > max_utf16_units:
+            notice = "… ادامه گزارش در پیام بعدی نمایش داده نشد."
+            notice_units = len(notice.encode("utf-16-le")) // 2
+            if used_units + 1 + notice_units <= max_utf16_units:
+                lines.append(notice)
+            break
+        lines.append(line)
+        used_units += 1 + line_units
+    return "\\n".join(lines)
 
 GUARD_HELP_TEXT = (
     "سلام! من MLBB GUARD هستم.\n\n"
@@ -147,5 +190,90 @@ def create_guard_router():
                 "دارد" if permissions["can_restrict_members"] else "ندارد",
             )
         )
+
+
+    @router.message(Command("guard_stats"))
+    async def guard_stats(message: Message):
+        if not await require_admin(message):
+            return
+        try:
+            ensure_group(message.chat.id, message.chat.title)
+            stats = get_group_stats(message.chat.id)
+            settings = {
+                "محافظت کلی": "guard_enabled",
+                "ضدلینک": "antilink_enabled",
+                "ضداسپم": "antispam_enabled",
+                "قفل رسانه": "medialock_enabled",
+                "فیلتر کلمات": "wordfilter_enabled",
+                "فیلتر تبلیغات": "adfilter_enabled",
+                "قفل فوروارد": "forwardlock_enabled",
+            }
+            active = [
+                name for name, key in settings.items()
+                if get_setting(message.chat.id, key, "0") == "1"
+            ]
+        except sqlite3.Error:
+            logger.exception(
+                "Could not read GUARD statistics for chat %s", message.chat.id
+            )
+            await message.answer(
+                "خواندن آمار گروه به‌دلیل خطای پایگاه‌داده ممکن نشد."
+            )
+            return
+        await message.answer(
+            "آمار ثبت‌شده MLBB GUARD:\\n"
+            "تعداد عملیات مدیریتی ثبت‌شده: {}\\n"
+            "تعداد اخطارهای ثبت‌شده: {}\\n"
+            "تعداد عبارات ممنوعه: {}\\n"
+            "فیلترهای روشن: {}".format(
+                stats["actions"], stats["warnings"], stats["blocked_words"],
+                "، ".join(active) if active else "هیچ‌کدام"
+            )
+        )
+
+    @router.message(Command("modlog"))
+    async def show_moderation_log(message: Message):
+        if not await require_admin(message):
+            return
+        try:
+            ensure_group(message.chat.id, message.chat.title)
+        except sqlite3.Error:
+            logger.exception(
+                "Could not initialize GUARD moderation log for chat %s",
+                message.chat.id,
+            )
+            await message.answer(
+                "دسترسی به گزارش مدیریتی به‌دلیل خطای پایگاه‌داده ممکن نشد."
+            )
+            return
+        parts = (message.text or "").split(maxsplit=1)
+        raw_limit = parts[1].strip() if len(parts) > 1 else "10"
+        try:
+            limit = int(raw_limit)
+        except ValueError:
+            await message.answer(
+                "روش استفاده: /modlog 10 (عدد بین 1 تا 20)"
+            )
+            return
+        if limit < 1 or limit > 20:
+            await message.answer("تعداد رویدادها باید بین ۱ تا ۲۰ باشد.")
+            return
+        try:
+            entries = get_moderation_log(message.chat.id, limit)
+        except sqlite3.Error:
+            logger.exception(
+                "Could not read GUARD moderation log for chat %s",
+                message.chat.id,
+            )
+            await message.answer(
+                "خواندن گزارش مدیریتی انجام نشد؛ دوباره تلاش کن."
+            )
+            return
+        if not entries:
+            await message.answer(
+                "هنوز رویداد مدیریتی در این گروه ثبت نشده است."
+            )
+            return
+        await message.answer(format_moderation_log(entries))
 
     return router
