@@ -161,11 +161,10 @@ class GroupAdminIdentityTests(unittest.TestCase):
         )
 
         async def run():
-            # Deliberate safety trade-off: command authorization fails closed,
-            # while automatic moderation avoids deleting an administrator's
-            # messages when Telegram cannot verify the sender's role.
+            # Unknown is distinct from a verified administrator. The
+            # moderation handlers still skip destructive actions for None.
             result = await guard_bot.is_sender_admin(message)
-            self.assertTrue(result)
+            self.assertIsNone(result)
             message.bot.get_chat_member.assert_awaited_once_with(-100123, 55)
 
         asyncio.run(run())
