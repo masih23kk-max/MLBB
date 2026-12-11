@@ -6,6 +6,8 @@ on:
       - "**"
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * 1"
 
 permissions:
   contents: read
@@ -80,3 +82,22 @@ jobs:
           python -m pip --version
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
+
+  dependency-audit:
+    name: production dependency security audit
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pip-audit
+        run: python -m pip install --upgrade pip pip-audit
+      - name: Audit production runtime dependencies
+        run: >-
+          pip-audit
+          -r requirements-aiogram3.txt
+          -r requirements-player.txt
