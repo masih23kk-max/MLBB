@@ -249,6 +249,40 @@ class PlayerRouterV3Tests(unittest.TestCase):
             asyncio.run(self.handler("skip_queue_item")(message))
         skip.assert_not_called()
 
+    def test_channel_sender_cannot_run_admin_command_with_compat_user(self):
+        message = self.make_message(
+            "/skip", sender_chat=SimpleNamespace(id=-100777)
+        )
+        with patch.object(self.module.player_storage, "skip_current") as skip:
+            asyncio.run(self.handler("skip_queue_item")(message))
+        message.bot.get_chat_member.assert_not_awaited()
+        skip.assert_not_called()
+        self.assertIn("فقط برای مدیران", message.answer.await_args.args[0])
+
+    def test_admin_lookup_failure_denies_admin_command(self):
+        class TelegramUnavailable(Exception):
+            pass
+        message = self.make_message("/skip")
+        message.bot.get_chat_member.side_effect = TelegramUnavailable("offline")
+        with patch.object(self.module, "TelegramAPIError", TelegramUnavailable), patch.object(
+            self.module.player_storage, "skip_current"
+        ) as skip:
+            asyncio.run(self.handler("skip_queue_item")(message))
+        skip.assert_not_called()
+        self.assertIn("فقط برای مدیران", message.answer.await_args.args[0])
+
+    def test_anonymous_group_admin_can_run_admin_command(self):
+        message = self.make_message(
+            "/skip", sender_chat=SimpleNamespace(id=-100123)
+        )
+        with patch.object(self.module, "ensure_group"), patch.object(
+            self.module.player_storage, "skip_current", return_value=None
+        ) as skip:
+            asyncio.run(self.handler("skip_queue_item")(message))
+        message.bot.get_chat_member.assert_not_awaited()
+        skip.assert_called_once_with(-100123)
+        self.assertIn("صف انتظار خالی است", message.answer.await_args.args[0])
+
 
 if __name__ == "__main__":
     unittest.main()
