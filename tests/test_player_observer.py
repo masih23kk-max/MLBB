@@ -344,6 +344,49 @@ class StartAudioObservationTests(unittest.IsolatedAsyncioTestCase):
         calls.get_participants.assert_awaited_once_with(-1001)
         self.assertEqual(monitor.snapshot()["player_ssrc"], 101)
 
+    async def test_events_during_record_setup_override_stale_snapshot(self):
+        calls = Mock()
+        registered = []
+
+        async def record(chat_id, stream):
+            await registered[0](None, SimpleNamespace(
+                chat_id=chat_id,
+                action=FakeParticipantAction.UPDATED,
+                participant=SimpleNamespace(user_id=9001, source=303),
+            ))
+
+        calls.record = AsyncMock(side_effect=record)
+        calls.get_participants = AsyncMock(return_value=[
+            SimpleNamespace(user_id=9001, source=101)
+        ])
+
+        def on_update(_filter):
+            def decorator(callback):
+                registered.append(callback)
+                return callback
+            return decorator
+
+        calls.on_update = on_update
+        fake_filters = SimpleNamespace(
+            stream_frame=Mock(return_value="incoming-audio-filter"),
+            call_participant=Mock(return_value="participant-filter"),
+        )
+        fake_types = SimpleNamespace(
+            Device=SimpleNamespace(MICROPHONE="microphone"),
+            Direction=SimpleNamespace(INCOMING="incoming"),
+            RecordStream=Mock(return_value="audio-record-stream"),
+        )
+        with patch.dict("sys.modules", {
+            "pytgcalls": SimpleNamespace(filters=fake_filters),
+            "pytgcalls.filters": fake_filters,
+            "pytgcalls.types": fake_types,
+        }):
+            monitor = await start_audio_observation(
+                calls, -1001, player_user_id=9001
+            )
+
+        self.assertEqual(monitor.snapshot()["player_ssrc"], 303)
+
     async def test_rejects_invalid_chat_id_before_optional_import(self):
         calls = Mock()
         calls.record = AsyncMock()
