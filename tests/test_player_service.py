@@ -51,6 +51,28 @@ class PlayerServiceTests(unittest.IsolatedAsyncioTestCase):
         wait_fn.assert_awaited_once_with()
         client.disconnect.assert_awaited_once_with()
 
+    @unittest.skipUnless(__import__("os").name == "posix", "POSIX file permissions only")
+    async def test_run_service_restricts_telethon_session_file_permissions(self):
+        import os
+        import stat
+        from types import SimpleNamespace
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            session_file = Path(temp_dir) / "mlbb_player.session"
+            client = Mock()
+            async def create_session():
+                session_file.write_text("sensitive session", encoding="utf-8")
+            client.start = AsyncMock(side_effect=create_session)
+            client.disconnect = AsyncMock()
+            client.session = SimpleNamespace(filename=str(session_file))
+            calls = Mock()
+            calls.start = AsyncMock()
+
+            await run_service(client, calls, AsyncMock())
+
+            self.assertEqual(stat.S_IMODE(session_file.stat().st_mode), 0o600)
+            client.disconnect.assert_awaited_once_with()
+
     async def test_run_service_cleans_up_after_wait_error(self):
         client = Mock()
         client.start = AsyncMock()
