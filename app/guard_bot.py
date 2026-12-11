@@ -411,11 +411,15 @@ def build_dispatcher(bot):
             logger.exception("Could not save setting %s for chat %s", key, message.chat.id)
             await message.reply("ذخیره تنظیمات انجام نشد؛ وضعیت قبلی بدون تغییر باقی ماند.")
             return
-        safe_log_action(message.chat.id, get_moderation_actor_id(message), None, command,
-                   "setting={}".format(value))
-        await message.reply("{} {} شد.".format(
-            key, "روشن" if value == "1" else "خاموش"
-        ))
+        audit_saved = safe_log_action(
+            message.chat.id, get_moderation_actor_id(message), None, command,
+            "setting={}".format(value)
+        )
+        await reply_moderation_completion(
+            message,
+            "{} {} شد.".format(key, "روشن" if value == "1" else "خاموش"),
+            audit_saved,
+        )
 
 
     @dispatcher.message_handler(commands=["guard_permissions"])
@@ -569,18 +573,28 @@ def build_dispatcher(bot):
                 "Warning saved but count failed in chat %s for user %s",
                 message.chat.id, target.id,
             )
-            safe_log_action(message.chat.id, get_moderation_actor_id(message), target.id, "warn", reason)
-            await message.reply(
-                "اخطار ثبت شد، اما شمارش سوابق به‌دلیل خطای پایگاه‌داده ممکن نشد."
+            audit_saved = safe_log_action(
+                message.chat.id, get_moderation_actor_id(message), target.id,
+                "warn", reason
+            )
+            await reply_moderation_completion(
+                message,
+                "اخطار ثبت شد، اما شمارش سوابق به‌دلیل خطای پایگاه‌داده ممکن نشد.",
+                audit_saved,
             )
             return
-        safe_log_action(message.chat.id, get_moderation_actor_id(message), target.id, "warn", reason)
+        audit_saved = safe_log_action(
+            message.chat.id, get_moderation_actor_id(message), target.id,
+            "warn", reason
+        )
         try:
             limit = int(get_setting(message.chat.id, "warning_limit", "3"))
         except sqlite3.Error:
             logger.exception("Warning saved but warning limit could not be read for chat %s", message.chat.id)
-            await message.reply(
-                "اخطار ثبت شد و تعداد سوابق {} است؛ اما خواندن سقف اخطار به‌دلیل خطای پایگاه‌داده ممکن نشد.".format(total)
+            await reply_moderation_completion(
+                message,
+                "اخطار ثبت شد و تعداد سوابق {} است؛ اما خواندن سقف اخطار به‌دلیل خطای پایگاه‌داده ممکن نشد.".format(total),
+                audit_saved,
             )
             return
         response = "به {} اخطار داده شد. تعداد اخطارها: {}/{}.".format(
@@ -588,7 +602,7 @@ def build_dispatcher(bot):
         )
         if total >= limit:
             response += "\nبه سقف اخطار رسیده است؛ مدیران می‌توانند با بررسی سوابق، درباره محدودسازی تصمیم بگیرند."
-        await message.reply(response)
+        await reply_moderation_completion(message, response, audit_saved)
 
     @dispatcher.message_handler(commands=["warnlimit"])
     async def set_warning_limit(message: types.Message):
@@ -614,9 +628,14 @@ def build_dispatcher(bot):
             logger.exception("Could not save warning limit for chat %s", message.chat.id)
             await message.reply("ذخیره سقف اخطار انجام نشد؛ مقدار قبلی حفظ شد.")
             return
-        safe_log_action(message.chat.id, get_moderation_actor_id(message), None,
-                   "set_warning_limit", str(limit))
-        await message.reply("سقف اخطار این گروه روی {} تنظیم شد.".format(limit))
+        audit_saved = safe_log_action(
+            message.chat.id, get_moderation_actor_id(message), None,
+            "set_warning_limit", str(limit)
+        )
+        await reply_moderation_completion(
+            message, "سقف اخطار این گروه روی {} تنظیم شد.".format(limit),
+            audit_saved,
+        )
 
     @dispatcher.message_handler(commands=["warns", "clearwarns"])
     async def warning_management(message: types.Message):
@@ -641,9 +660,14 @@ def build_dispatcher(bot):
                 )
                 await message.reply("پاک‌کردن سوابق اخطار به‌دلیل خطای پایگاه‌داده انجام نشد.")
                 return
-            safe_log_action(message.chat.id, get_moderation_actor_id(message), target.id,
-                       "clear_warnings", "removed={}".format(removed))
-            await message.reply("تعداد {} اخطار از سوابق کاربر پاک شد.".format(removed))
+            audit_saved = safe_log_action(
+                message.chat.id, get_moderation_actor_id(message), target.id,
+                "clear_warnings", "removed={}".format(removed)
+            )
+            await reply_moderation_completion(
+                message, "تعداد {} اخطار از سوابق کاربر پاک شد.".format(removed),
+                audit_saved,
+            )
             return
         try:
             total = count_warnings(message.chat.id, target.id)
@@ -1062,8 +1086,13 @@ def build_dispatcher(bot):
                 await message.reply("افزودن عبارت انجام نشد؛ پایگاه‌داده خطا داد.")
                 return
             if added:
-                safe_log_action(message.chat.id, get_moderation_actor_id(message), None, "add_blocked_word", word)
-                await message.reply("این عبارت به فهرست ممنوعه اضافه شد.")
+                audit_saved = safe_log_action(
+                    message.chat.id, get_moderation_actor_id(message), None,
+                    "add_blocked_word", word
+                )
+                await reply_moderation_completion(
+                    message, "این عبارت به فهرست ممنوعه اضافه شد.", audit_saved
+                )
             else:
                 await message.reply("این عبارت قبلاً ثبت شده یا معتبر نیست.")
         else:
@@ -1074,8 +1103,13 @@ def build_dispatcher(bot):
                 await message.reply("حذف عبارت انجام نشد؛ پایگاه‌داده خطا داد.")
                 return
             if removed:
-                safe_log_action(message.chat.id, get_moderation_actor_id(message), None, "remove_blocked_word", word)
-                await message.reply("عبارت از فهرست ممنوعه حذف شد.")
+                audit_saved = safe_log_action(
+                    message.chat.id, get_moderation_actor_id(message), None,
+                    "remove_blocked_word", word
+                )
+                await reply_moderation_completion(
+                    message, "عبارت از فهرست ممنوعه حذف شد.", audit_saved
+                )
             else:
                 await message.reply("این عبارت در فهرست ممنوعه نبود.")
 
