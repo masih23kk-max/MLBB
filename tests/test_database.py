@@ -3,6 +3,7 @@ import os
 import stat
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 from pathlib import Path
 
@@ -38,6 +39,24 @@ class DatabaseTests(unittest.TestCase):
     def test_initialize_database_is_safe_to_run_twice(self):
         database.initialize_database()
         database.initialize_database()
+        with database.get_connection() as connection:
+            count = connection.execute(
+                "SELECT COUNT(*) AS count FROM sqlite_master "
+                "WHERE type = 'table' AND name = 'groups'"
+            ).fetchone()["count"]
+        self.assertEqual(count, 1)
+
+    def test_concurrent_database_initialization_is_serialized(self):
+        # The three systemd processes can start together against one shared DB.
+        # BEGIN IMMEDIATE plus SQLite's busy timeout must serialize schema setup.
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            futures = [
+                executor.submit(database.initialize_database)
+                for _ in range(4)
+            ]
+            for future in futures:
+                future.result(timeout=20)
+
         with database.get_connection() as connection:
             count = connection.execute(
                 "SELECT COUNT(*) AS count FROM sqlite_master "
