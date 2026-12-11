@@ -1383,7 +1383,7 @@ def create_guard_router():
 
 
     @router.message(F.new_chat_members)
-    async def welcome_new_members(message: Message):
+    async def new_members(message: Message):
         chat = getattr(message, "chat", None)
         if (
             chat is None
