@@ -361,7 +361,8 @@ async def is_group_admin(message: Message) -> bool:
         return False
     try:
         member = await message.bot.get_chat_member(chat.id, user.id)
-    except TelegramAPIError as exc:
+    except Exception as exc:
+        # Fail closed for every lookup failure, including unexpected client errors.
         logger.warning(
             "Could not verify GUARD admin in chat %s: %s", chat.id, exc
         )
@@ -725,7 +726,7 @@ def create_guard_router():
             target_member = await message.bot.get_chat_member(
                 message.chat.id, target.id
             )
-        except TelegramAPIError as exc:
+        except Exception as exc:
             logger.warning(
                 "Could not verify warning target role in chat %s for user %s: %s",
                 message.chat.id, target.id, exc,
