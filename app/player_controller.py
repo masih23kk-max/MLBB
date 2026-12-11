@@ -282,16 +282,41 @@ def register_stream_end_handler(calls, controller):
         await controller.handle_stream_end(update.chat_id)
 
     try:
-        from pytgcalls.types import ChatUpdate
+        from pytgcalls.types import ChatUpdate, GroupCallParticipant
     except ImportError as exc:
         raise RuntimeError("PyTgCalls chat update types are unavailable") from exc
 
     @calls.on_update(
         call_filters.chat_update(
-            ChatUpdate.Status.KICKED | ChatUpdate.Status.LEFT_GROUP
+            ChatUpdate.Status.KICKED
+            | ChatUpdate.Status.LEFT_GROUP
+            | ChatUpdate.Status.CLOSED_VOICE_CHAT
         )
     )
     async def on_chat_update(_engine, update):
         await controller.handle_chat_update(update.chat_id)
+
+    # A participant update is scoped to the group call. Only a LEFT/KICKED
+    # event for this MTProto account should invalidate our local playback state.
+    self_user_id = None
+
+    @calls.on_update(
+        call_filters.call_participant(
+            GroupCallParticipant.Action.LEFT | GroupCallParticipant.Action.KICKED
+        )
+    )
+    async def on_self_participant_update(_engine, update):
+        nonlocal self_user_id
+        try:
+            if self_user_id is None:
+                me = await calls.mtproto_client.get_me()
+                self_user_id = getattr(me, "id", None)
+            if (self_user_id is not None
+                    and update.participant.user_id == self_user_id):
+                await controller.handle_chat_update(update.chat_id)
+        except Exception:
+            logger.exception(
+                "Could not identify PLAYER account after participant update"
+            )
 
     return on_stream_end
