@@ -816,5 +816,119 @@ class GuardRouterV3Tests(unittest.TestCase):
             self.assertIn("فقط برای مدیران", message.answer.await_args.args[0])
 
 
+    def test_unmute_restores_exact_saved_permissions_and_clears_snapshot(self):
+        message = self.make_message()
+        message.text = "/unmute"
+        self.add_target_reply(message)
+        message.bot.get_chat_member = AsyncMock(side_effect=[
+            SimpleNamespace(status="administrator"),
+            SimpleNamespace(status="restricted", is_member=True),
+        ])
+        snapshot = {"can_send_messages": True, "can_send_audios": False}
+        with patch.object(self.module, "get_mute_permissions", return_value=snapshot), patch.object(
+            self.module, "delete_mute_permissions"
+        ) as delete, patch.object(self.module, "log_action") as log:
+            asyncio.run(self.handler("unmute_user")(message))
+        message.bot.restrict_chat_member.assert_awaited_once()
+        sent_permissions = message.bot.restrict_chat_member.await_args.kwargs["permissions"]
+        self.assertEqual(sent_permissions.model_dump(exclude_none=True), snapshot)
+        delete.assert_called_once_with(-100123, 88)
+        log.assert_called_once_with(
+            -100123, 55, 88, "unmute", "restored_pre_mute_permissions"
+        )
+        self.assertIn("دسترسی‌های قبلی", message.answer.await_args.args[0])
+
+    def test_unmute_fails_closed_without_saved_permission_snapshot(self):
+        message = self.make_message()
+        message.text = "/unmute"
+        self.add_target_reply(message)
+        message.bot.get_chat_member = AsyncMock(side_effect=[
+            SimpleNamespace(status="administrator"),
+            SimpleNamespace(status="restricted", is_member=True),
+        ])
+        with patch.object(self.module, "get_mute_permissions", return_value=None):
+            asyncio.run(self.handler("unmute_user")(message))
+        message.bot.restrict_chat_member.assert_not_awaited()
+        self.assertIn("سابقه امن", message.answer.await_args.args[0])
+
+    def test_unmute_cleans_expired_snapshot_without_changing_member_permissions(self):
+        message = self.make_message()
+        message.text = "/unmute"
+        self.add_target_reply(message)
+        message.bot.get_chat_member = AsyncMock(side_effect=[
+            SimpleNamespace(status="administrator"),
+            SimpleNamespace(status="member"),
+        ])
+        with patch.object(self.module, "delete_mute_permissions", return_value=True) as delete, patch.object(
+            self.module, "log_action"
+        ) as log:
+            asyncio.run(self.handler("unmute_user")(message))
+        delete.assert_called_once_with(-100123, 88)
+        message.bot.restrict_chat_member.assert_not_awaited()
+        log.assert_called_once_with(
+            -100123, 55, 88, "mute_snapshot_expired_cleanup",
+            "member_no_longer_restricted",
+        )
+        self.assertIn("دسترسی‌هایش تغییر نکرد", message.answer.await_args.args[0])
+
+    def test_unmute_verifies_ambiguous_telegram_result_before_cleanup(self):
+        class TelegramUnavailable(Exception):
+            pass
+        message = self.make_message()
+        message.text = "/unmute"
+        self.add_target_reply(message)
+        snapshot = {"can_send_messages": True, "can_send_audios": False}
+        member_after = SimpleNamespace(
+            status="restricted", is_member=True,
+            can_send_messages=True, can_send_audios=False,
+        )
+        message.bot.get_chat_member = AsyncMock(side_effect=[
+            SimpleNamespace(status="administrator"),
+            SimpleNamespace(status="restricted", is_member=True),
+            member_after,
+        ])
+        message.bot.restrict_chat_member = AsyncMock(
+            side_effect=TelegramUnavailable("timeout")
+        )
+        with patch.object(self.module, "TelegramAPIError", TelegramUnavailable), patch.object(
+            self.module, "get_mute_permissions", return_value=snapshot
+        ), patch.object(
+            self.module, "delete_mute_permissions"
+        ) as delete, patch.object(
+            self.module, "log_action"
+        ) as log:
+            asyncio.run(self.handler("unmute_user")(message))
+        delete.assert_called_once_with(-100123, 88)
+        log.assert_called_once()
+        self.assertIn("با بررسی مجدد تأیید شد", message.answer.await_args.args[0])
+
+    def test_unmute_keeps_snapshot_when_restored_permissions_are_not_confirmed(self):
+        class TelegramUnavailable(Exception):
+            pass
+        message = self.make_message()
+        message.text = "/unmute"
+        self.add_target_reply(message)
+        snapshot = {"can_send_messages": True, "can_send_audios": False}
+        message.bot.get_chat_member = AsyncMock(side_effect=[
+            SimpleNamespace(status="administrator"),
+            SimpleNamespace(status="restricted", is_member=True),
+            SimpleNamespace(
+                status="restricted", is_member=True,
+                can_send_messages=False, can_send_audios=False,
+            ),
+        ])
+        message.bot.restrict_chat_member = AsyncMock(
+            side_effect=TelegramUnavailable("timeout")
+        )
+        with patch.object(self.module, "TelegramAPIError", TelegramUnavailable), patch.object(
+            self.module, "get_mute_permissions", return_value=snapshot
+        ), patch.object(
+            self.module, "delete_mute_permissions"
+        ) as delete:
+            asyncio.run(self.handler("unmute_user")(message))
+        delete.assert_not_called()
+        self.assertIn("رفع سکوت کامل نشده", message.answer.await_args.args[0])
+
+
 if __name__ == "__main__":
     unittest.main()
