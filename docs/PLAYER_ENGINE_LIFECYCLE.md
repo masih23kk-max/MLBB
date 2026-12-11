@@ -44,17 +44,20 @@ the source revision used for the pinned 3.0.1 release.
   [PyTgCalls frame handler](https://github.com/pytgcalls/pytgcalls/blob/8a4310a658af6426a09eb6cd33ef489550ed0d67/pytgcalls/methods/internal/handle_stream_frame.py)
   and
   [NTgCalls capture callback](https://github.com/pytgcalls/ntgcalls/blob/80e7de2308052ec64b2579c7809f6dfe3a2b97fd/ntgcalls/src/media/stream_manager.cpp#L522-L565).
-- An independent observer is technically more promising: a second authorized
-  PyTgCalls account can join a dedicated test group, configure
-  `record(chat_id, RecordStream(audio=True))`, and observe incoming audio
-  frames via `filters.stream_frame(Direction.INCOMING, Device.MICROPHONE)`.
-  The native playback callback emits frames for external recording sinks.
-  This can verify that audio frames reached a separate Telegram client, which
-  is stronger than the PLAYER process's local capture status. A production
-  monitor would still need to correlate incoming SSRCs to the PLAYER account,
-  tolerate other participants and silence, and account for the extra account,
-  session, group permissions, and network cost. This observer is therefore a
-  future end-to-end acceptance harness, not an enabled production dependency.
+- The repository now includes an opt-in observer primitive in
+  `app/player_observer.py`. A separate authenticated PyTgCalls client can call
+  `start_audio_observation(calls, chat_id)`, which registers the incoming
+  microphone-frame filter before calling `record(chat_id,
+  RecordStream(audio=True))`. The monitor retains only a frame count,
+  last-receive monotonic timestamp, and observed SSRC identifiers; it does not
+  retain or log audio payloads. It ignores updates for other chats and exposes
+  a metadata-only snapshot. This is an acceptance-test building block, not a
+  production watchdog: it does not yet identify which SSRC belongs to PLAYER,
+  manage observer credentials/process lifecycle, or trigger automatic restart.
+  Use a dedicated test group with only the PLAYER and observer accounts when
+  validating sender correlation. A successful receive proves frames reached
+  the observer's recording sink, not that every participant heard intelligible
+  sound. Live Telegram testing is still required.
 - PyTgCalls 3.0.1 declares `ntgcalls>=3.0.2,<4.0.0` rather than an exact
   native dependency version. A deployment lockfile should pin the resolved
   native wheel and its hash for repeatable builds.
