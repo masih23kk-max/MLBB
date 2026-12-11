@@ -24,7 +24,40 @@ class PlayerController:
         self._observed = {}
         self._started_at = {}
         self._observed_volume = {}
+        self._retry_attempts = {}
+        self._retry_after = {}
+        self.retry_base_delay = 1.0
+        self.retry_max_delay = 30.0
         self.stream_transition_guard = 1.5
+
+    def _schedule_retry(self, chat_id):
+        attempts = self._retry_attempts.get(chat_id, 0) + 1
+        self._retry_attempts[chat_id] = attempts
+        delay = min(self.retry_base_delay * (2 ** (attempts - 1)), self.retry_max_delay)
+        self._retry_after[chat_id] = time.monotonic() + delay
+        logger.warning(
+            "PLAYER will retry chat %s in %.1f seconds (attempt %s)",
+            chat_id, delay, attempts,
+        )
+
+    def _clear_retry(self, chat_id):
+        self._retry_attempts.pop(chat_id, None)
+        self._retry_after.pop(chat_id, None)
+
+    def handle_chat_update(self, chat_id):
+        """Invalidate local call state after being kicked or leaving a call."""
+        if not is_allowed_group(chat_id):
+            logger.warning("Ignoring call-state update for unauthorized chat %s", chat_id)
+            return False
+        self._observed.pop(chat_id, None)
+        self._started_at.pop(chat_id, None)
+        self._observed_volume.pop(chat_id, None)
+        self._schedule_retry(chat_id)
+        logger.warning(
+            "PLAYER call ended or was removed for chat %s; playback will be reconciled",
+            chat_id,
+        )
+        return True
 
     async def reconcile_once(self):
         """Apply the latest saved state for every group to the call engine."""
@@ -52,6 +85,10 @@ class PlayerController:
             current_chat_ids.add(chat_id)
             status = state["status"]
             item_id = state["item_id"]
+            retry_after = self._retry_after.get(chat_id)
+            if retry_after is not None and time.monotonic() < retry_after:
+                current_chat_ids.add(chat_id)
+                continue
             previous = self._observed.get(chat_id)
             previous_status = previous[0] if previous else None
             previous_item_id = previous[1] if previous else None
@@ -100,8 +137,10 @@ class PlayerController:
                         except Exception:
                             logger.exception("Could not apply PLAYER volume for chat %s", chat_id)
                 self._observed[chat_id] = (status, item_id)
+                self._clear_retry(chat_id)
             except Exception:
                 logger.exception("Could not apply PLAYER state for chat %s", chat_id)
+                self._schedule_retry(chat_id)
 
         for chat_id, previous in list(self._observed.items()):
             if chat_id not in current_chat_ids:
@@ -148,6 +187,8 @@ class PlayerController:
         self._observed.clear()
         self._started_at.clear()
         self._observed_volume.clear()
+        self._retry_attempts.clear()
+        self._retry_after.clear()
 
     async def run(self):
         """Continuously synchronize the database state with Telegram calls."""
@@ -169,5 +210,18 @@ def register_stream_end_handler(calls, controller):
     @calls.on_update(call_filters.stream_end())
     async def on_stream_end(_engine, update):
         await controller.handle_stream_end(update.chat_id)
+
+    try:
+        from pytgcalls.types import ChatUpdate
+    except ImportError as exc:
+        raise RuntimeError("PyTgCalls chat update types are unavailable") from exc
+
+    @calls.on_update(
+        call_filters.chat_update(
+            ChatUpdate.Status.KICKED | ChatUpdate.Status.LEFT_GROUP
+        )
+    )
+    async def on_chat_update(_engine, update):
+        controller.handle_chat_update(update.chat_id)
 
     return on_stream_end
