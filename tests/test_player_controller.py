@@ -152,6 +152,28 @@ class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.controller._observed, {})
         self.assertEqual(self.controller._started_at, {})
 
+    async def test_call_removed_update_invalidates_observed_state_and_schedules_retry(self):
+        self.states = [state()]
+        await self.controller.reconcile_once()
+        self.assertTrue(self.controller.handle_chat_update(-1001))
+        self.assertNotIn(-1001, self.controller._observed)
+        self.assertNotIn(-1001, self.controller._observed_volume)
+        self.assertGreater(self.controller._retry_after[-1001], time.monotonic())
+
+    async def test_call_removed_update_for_unauthorized_group_is_ignored(self):
+        self.assertFalse(self.controller.handle_chat_update(-1002))
+        self.assertNotIn(-1002, self.controller._retry_after)
+
+    async def test_reconcile_respects_call_recovery_backoff_then_retries(self):
+        self.states = [state()]
+        self.controller._retry_after[-1001] = time.monotonic() + 60
+        await self.controller.reconcile_once()
+        self.calls.play.assert_not_awaited()
+        self.controller._retry_after[-1001] = time.monotonic() - 1
+        await self.controller.reconcile_once()
+        self.calls.play.assert_awaited_once_with(-1001, "https://example.test/a.mp3")
+        self.assertNotIn(-1001, self.controller._retry_after)
+
     async def test_recent_transition_stream_end_is_ignored(self):
         self.states = [state()]
         await self.controller.reconcile_once()
