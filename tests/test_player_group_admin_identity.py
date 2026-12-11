@@ -31,7 +31,7 @@ class PlayerGroupAdminIdentityTests(unittest.TestCase):
         with patch.object(group_access, "ALLOWED_GROUP_IDS", frozenset({-1001})):
             self.assertTrue(asyncio.run(player_bot.is_group_admin(message)))
         message.sender_chat.id = -2002
-        with patch.object(player_bot, "ALLOWED_GROUP_IDS", frozenset({-1001})):
+        with patch.object(group_access, "ALLOWED_GROUP_IDS", frozenset({-1001})):
             self.assertFalse(asyncio.run(player_bot.is_group_admin(message)))
 
     def test_channel_sender_cannot_inherit_admin_from_compatibility_user(self):
@@ -40,7 +40,7 @@ class PlayerGroupAdminIdentityTests(unittest.TestCase):
             from_user=SimpleNamespace(id=77),
             member_status="administrator",
         )
-        with patch.object(player_bot, "ALLOWED_GROUP_IDS", frozenset({-1001})):
+        with patch.object(group_access, "ALLOWED_GROUP_IDS", frozenset({-1001})):
             self.assertFalse(asyncio.run(player_bot.is_group_admin(message)))
         message.bot.get_chat_member.assert_not_awaited()
 
@@ -49,7 +49,7 @@ class PlayerGroupAdminIdentityTests(unittest.TestCase):
             from_user=SimpleNamespace(id=77),
             member_status="administrator",
         )
-        with patch.object(player_bot, "ALLOWED_GROUP_IDS", frozenset({-1001})):
+        with patch.object(group_access, "ALLOWED_GROUP_IDS", frozenset({-1001})):
             self.assertTrue(asyncio.run(player_bot.is_group_admin(message)))
         message.bot.get_chat_member.assert_awaited_once_with(-1001, 77)
 
@@ -58,19 +58,19 @@ class PlayerGroupAdminIdentityTests(unittest.TestCase):
             from_user=SimpleNamespace(id=77),
             member_status="member",
         )
-        with patch.object(player_bot, "ALLOWED_GROUP_IDS", frozenset({-1001})):
+        with patch.object(group_access, "ALLOWED_GROUP_IDS", frozenset({-1001})):
             self.assertFalse(asyncio.run(player_bot.is_group_admin(message)))
 
     def test_telegram_lookup_failure_fails_closed(self):
         message = self._message(from_user=SimpleNamespace(id=77))
         message.bot.get_chat_member.side_effect = TelegramAPIError("lookup failed")
-        with patch.object(player_bot, "ALLOWED_GROUP_IDS", frozenset({-1001})):
+        with patch.object(group_access, "ALLOWED_GROUP_IDS", frozenset({-1001})):
             self.assertFalse(asyncio.run(player_bot.is_group_admin(message)))
 
     def test_private_chat_is_never_an_admin_context(self):
         message = self._message(from_user=SimpleNamespace(id=77), member_status="creator")
         message.chat.type = "private"
-        with patch.object(player_bot, "ALLOWED_GROUP_IDS", frozenset({-1001})):
+        with patch.object(group_access, "ALLOWED_GROUP_IDS", frozenset({-1001})):
             self.assertFalse(asyncio.run(player_bot.is_group_admin(message)))
         message.bot.get_chat_member.assert_not_awaited()
 
