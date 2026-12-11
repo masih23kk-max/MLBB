@@ -4,6 +4,7 @@ This router remains separate from the production aiogram 2 entry point until
 both bots and their lifecycle have completed migration.
 """
 import logging
+import sqlite3
 
 from aiogram import Router
 from aiogram.exceptions import TelegramAPIError
@@ -11,9 +12,18 @@ from aiogram.filters import Command
 from aiogram.types import Message
 
 from app.guard_storage import ensure_group, get_setting
-from app.guard_bot import get_bot_permission_status
 
 logger = logging.getLogger(__name__)
+
+
+def get_bot_permission_status(member):
+    """Summarize bot role and moderation permissions without aiogram 2 imports."""
+    status = getattr(member, "status", "unknown")
+    return {
+        "is_admin": status in ("creator", "administrator"),
+        "can_delete_messages": bool(getattr(member, "can_delete_messages", False)),
+        "can_restrict_members": bool(getattr(member, "can_restrict_members", False)),
+    }
 
 GUARD_HELP_TEXT = (
     "سلام! من MLBB GUARD هستم.\n\n"
@@ -96,9 +106,8 @@ def create_guard_router():
                 "قفل فوروارد": get_setting(message.chat.id, "forwardlock_enabled", "0"),
                 "خوشامدگویی": get_setting(message.chat.id, "welcome_enabled", "1"),
             }
-        except Exception as exc:
-            # SQLite exceptions are intentionally handled at the handler
-            # boundary; unexpected storage failures are logged and fail closed.
+        except sqlite3.Error:
+            # Storage failures are logged and fail closed.
             logger.exception("Could not read GUARD settings for chat %s", message.chat.id)
             await message.answer("خواندن وضعیت محافظت به‌دلیل خطای پایگاه‌داده ممکن نشد.")
             return
