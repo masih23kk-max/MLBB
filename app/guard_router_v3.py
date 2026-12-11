@@ -122,7 +122,9 @@ def format_warning_history(total, history, max_utf16_units=3500):
     return "\n".join(lines)
 
 
-async def reply_moderation_completion(message, success_text, audit_saved=True):
+async def reply_moderation_completion(message, success_text, audit_saved=True, warning_text=None):
+    if warning_text:
+        success_text += "\n⚠️ " + warning_text
     if not audit_saved:
         success_text += (
             "\n⚠️ عملیات انجام شد، اما ثبت گزارش مدیریتی در پایگاه‌داده ناموفق بود."
