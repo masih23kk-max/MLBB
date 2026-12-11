@@ -170,6 +170,18 @@ def _reply_target(message, instruction=None):
         return None
     return reply.from_user
 
+def serialize_target_moderation(handler):
+    """Serialize state-changing moderation for each group/member pair."""
+    @functools.wraps(handler)
+    async def wrapped(message):
+        target = _reply_target(message)
+        if target is None:
+            return await handler(message)
+        async with _get_moderation_lock(message.chat.id, target.id):
+            return await handler(message)
+    return wrapped
+
+
 
 
 
