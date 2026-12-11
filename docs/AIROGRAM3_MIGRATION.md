@@ -88,19 +88,23 @@ MTProto/WebRTC engine remains a separate process in app/player_service.py.
 
 ## Latest CI validation
 
-Latest successful PR run: #1049, head
-afc42378fe42ee5f3915262d5a23f6e69811cdf0.
+Latest successful push run: **#1049**, head
+`afc42378fe42ee5f3915262d5a23f6e69811cdf0`.
 
-- Legacy regression suite: 524 tests passed, 126 version-gated skips on
-  both Python 3.8 and Python 3.11.
+- Legacy regression suite: **524 tests passed, 126 version-gated skips** on
+  both Python 3.8 and Python 3.11. This includes six deployment-template
+  regression tests.
 - Isolated aiogram 3.34.0 / Python 3.11:
-  - 14 shared-access adapter tests
-  - 86 GUARD Router tests
-  - 7 GUARD polling-lifecycle tests
-  - 25 PLAYER Router tests
-  - 7 PLAYER polling-lifecycle tests
+  - **14** shared-access adapter tests
+  - **86** GUARD Router tests
+  - **7** GUARD polling-lifecycle tests
+  - **25** PLAYER Router tests
+  - **7** PLAYER polling-lifecycle tests
 
-All jobs in PR run #1040 completed successfully.
+All three CI jobs in run #1049 completed successfully. The deployment
+regression tests verify that the systemd templates use the isolated v3
+entry points, preserve process separation and sandboxing, and keep the
+VPS/network/backup acceptance gates explicit.
 
 ## Remaining acceptance gates
 
