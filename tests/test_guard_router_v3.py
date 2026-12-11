@@ -46,7 +46,7 @@ class GuardRouterV3Tests(unittest.TestCase):
         dispatcher.include_router(self.router)
         self.assertIs(self.router.parent_router, dispatcher)
         self.assertEqual(self.router.name, "mlbb_guard")
-        self.assertEqual(len(self.router.message.handlers), 7)
+        self.assertEqual(len(self.router.message.handlers), 10)
 
     def test_start_help_handler_preserves_existing_help_response(self):
         from app.guard_router_v3 import GUARD_HELP_TEXT
@@ -387,6 +387,150 @@ class GuardRouterV3Tests(unittest.TestCase):
         ])
         self.assertNotIn("first\nsecond", result)
         self.assertLessEqual(len(result.encode("utf-16-le")) // 2, 3500)
+
+
+    def add_target_reply(self, message, target_id=88, is_bot=False, sender_chat=None):
+        target = SimpleNamespace(
+            id=target_id, is_bot=is_bot, full_name="Target Member"
+        )
+        message.reply_to_message = SimpleNamespace(
+            sender_chat=sender_chat, from_user=target
+        )
+        return target
+
+    def test_warn_records_only_active_non_admin_target_and_audits(self):
+        message = self.make_message()
+        message.text = "/warn repeated spam"
+        self.add_target_reply(message)
+        message.bot.get_chat_member.return_value = SimpleNamespace(status="member")
+        with patch.object(self.module, "add_warning") as add, patch.object(
+            self.module, "count_warnings", return_value=3
+        ), patch.object(
+            self.module, "get_setting", return_value="3"
+        ), patch.object(self.module, "log_action") as log:
+            asyncio.run(self.handler("warn_user")(message))
+        add.assert_called_once_with(-100123, 88, 55, "repeated spam")
+        log.assert_called_once_with(-100123, 55, 88, "warn", "repeated spam")
+        response = message.answer.await_args.args[0]
+        self.assertIn("Target Member", response)
+        self.assertIn("3/3", response)
+        self.assertIn("به سقف اخطار رسیده است", response)
+
+    def test_warn_rejects_admin_target(self):
+        message = self.make_message()
+        message.text = "/warn reason"
+        self.add_target_reply(message)
+        message.bot.get_chat_member.return_value = SimpleNamespace(status="administrator")
+        with patch.object(self.module, "add_warning") as add:
+            asyncio.run(self.handler("warn_user")(message))
+        add.assert_not_called()
+        self.assertIn("برای مدیران گروه", message.answer.await_args.args[0])
+
+    def test_warn_rejects_inactive_target(self):
+        message = self.make_message()
+        message.text = "/warn reason"
+        self.add_target_reply(message)
+        message.bot.get_chat_member.return_value = SimpleNamespace(status="left")
+        with patch.object(self.module, "add_warning") as add:
+            asyncio.run(self.handler("warn_user")(message))
+        add.assert_not_called()
+        self.assertIn("عضو فعال گروه نیست", message.answer.await_args.args[0])
+
+    def test_warn_fails_closed_when_target_role_lookup_fails(self):
+        from aiogram.exceptions import TelegramNetworkError
+        message = self.make_message()
+        message.text = "/warn reason"
+        self.add_target_reply(message)
+        message.bot.get_chat_member.side_effect = TelegramNetworkError(
+            method=SimpleNamespace()
+        )
+        with patch.object(self.module, "add_warning") as add:
+            asyncio.run(self.handler("warn_user")(message))
+        add.assert_not_called()
+        self.assertIn("هیچ اخطاری ثبت نشد", message.answer.await_args.args[0])
+
+    def test_warn_requires_reply_to_a_real_user_message(self):
+        message = self.make_message()
+        message.text = "/warn"
+        message.reply_to_message = SimpleNamespace(
+            sender_chat=SimpleNamespace(id=-100777), from_user=None
+        )
+        with patch.object(self.module, "add_warning") as add:
+            asyncio.run(self.handler("warn_user")(message))
+        add.assert_not_called()
+        self.assertIn("روی پیام کاربر ریپلای", message.answer.await_args.args[0])
+
+    def test_warn_reports_storage_failure_without_claiming_success(self):
+        import sqlite3
+        message = self.make_message()
+        message.text = "/warn reason"
+        self.add_target_reply(message)
+        message.bot.get_chat_member.return_value = SimpleNamespace(status="member")
+        with patch.object(
+            self.module, "add_warning",
+            side_effect=sqlite3.OperationalError("offline"),
+        ):
+            asyncio.run(self.handler("warn_user")(message))
+        self.assertIn("ثبت اخطار", message.answer.await_args.args[0])
+        self.assertNotIn("اخطار ثبت شد", message.answer.await_args.args[0])
+
+    def test_warnlimit_accepts_range_and_audits_setting(self):
+        message = self.make_message()
+        message.text = "/warnlimit 5"
+        with patch.object(self.module, "ensure_group"), patch.object(
+            self.module, "set_setting"
+        ) as setting, patch.object(self.module, "log_action") as log:
+            asyncio.run(self.handler("set_warning_limit")(message))
+        setting.assert_called_once_with(-100123, "warning_limit", "5")
+        log.assert_called_once_with(-100123, 55, None, "set_warning_limit", "5")
+        self.assertIn("روی 5 تنظیم شد", message.answer.await_args.args[0])
+
+    def test_warnlimit_rejects_out_of_range_value_without_writing(self):
+        message = self.make_message()
+        message.text = "/warnlimit 11"
+        with patch.object(self.module, "ensure_group"), patch.object(
+            self.module, "set_setting"
+        ) as setting:
+            asyncio.run(self.handler("set_warning_limit")(message))
+        setting.assert_not_called()
+        self.assertIn("بین ۲ تا ۱۰", message.answer.await_args.args[0])
+
+    def test_warns_shows_group_scoped_warning_history(self):
+        message = self.make_message()
+        message.text = "/warns"
+        self.add_target_reply(message)
+        with patch.object(self.module, "count_warnings", return_value=2) as count, patch.object(
+            self.module, "get_warning_history",
+            return_value=[{"reason": "spam", "created_at": "2026-12-11"}],
+        ) as history:
+            asyncio.run(self.handler("warning_management")(message))
+        count.assert_called_once_with(-100123, 88)
+        history.assert_called_once_with(-100123, 88, limit=5)
+        self.assertIn("تعداد کل اخطارها: 2", message.answer.await_args.args[0])
+        self.assertIn("spam", message.answer.await_args.args[0])
+
+    def test_clearwarns_removes_only_target_group_history_and_audits(self):
+        message = self.make_message()
+        message.text = "/clearwarns@MLBBGuardBot"
+        self.add_target_reply(message)
+        with patch.object(self.module, "clear_warnings", return_value=4) as clear, patch.object(
+            self.module, "log_action"
+        ) as log:
+            asyncio.run(self.handler("warning_management")(message))
+        clear.assert_called_once_with(-100123, 88)
+        log.assert_called_once_with(
+            -100123, 55, 88, "clear_warnings", "removed=4"
+        )
+        self.assertIn("تعداد 4 اخطار", message.answer.await_args.args[0])
+
+    def test_warns_rejects_bot_target(self):
+        message = self.make_message()
+        message.text = "/warns"
+        self.add_target_reply(message, is_bot=True)
+        with patch.object(self.module, "get_warning_history") as history:
+            asyncio.run(self.handler("warning_management")(message))
+        history.assert_not_called()
+        self.assertIn("برای ربات‌ها", message.answer.await_args.args[0])
 
 
 if __name__ == "__main__":
