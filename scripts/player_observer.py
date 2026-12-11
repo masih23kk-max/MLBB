@@ -7,6 +7,7 @@ import argparse
 import asyncio
 import json
 import logging
+import math
 import os
 from pathlib import Path
 
@@ -32,8 +33,18 @@ def positive_float(value):
         parsed = float(value)
     except (TypeError, ValueError):
         raise argparse.ArgumentTypeError("must be a number")
-    if parsed <= 0:
-        raise argparse.ArgumentTypeError("must be greater than zero")
+    if not math.isfinite(parsed) or parsed <= 0:
+        raise argparse.ArgumentTypeError("must be a finite number greater than zero")
+    return parsed
+
+
+def negative_int(value):
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        raise argparse.ArgumentTypeError("must be an integer")
+    if parsed >= 0:
+        raise argparse.ArgumentTypeError("must be a negative Telegram group ID")
     return parsed
 
 
@@ -41,7 +52,7 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(
         description="Observe PLAYER audio frames from a separate Telegram account."
     )
-    parser.add_argument("--chat-id", required=True, type=int)
+    parser.add_argument("--chat-id", required=True, type=negative_int)
     parser.add_argument("--player-user-id", required=True, type=positive_int)
     parser.add_argument("--interval", type=positive_float, default=2.0)
     parser.add_argument("--stale-after", type=positive_float, default=5.0)
