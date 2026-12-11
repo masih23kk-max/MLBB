@@ -571,5 +571,101 @@ class GuardModerationCommandTests(unittest.TestCase):
         self.assertIn("پاسخ تلگرام قطعی نبود", message.reply.await_args_list[-1].args[0])
 
 
+    def test_ban_confirms_applied_state_after_ambiguous_telegram_error(self):
+        class TelegramUnavailable(Exception):
+            pass
+
+        target = SimpleNamespace(id=77, is_bot=False, full_name="Member")
+        message = self.make_message("ban", target)
+        message.bot.get_chat_member.side_effect = [
+            SimpleNamespace(status="member"),
+            SimpleNamespace(status="kicked"),
+        ]
+        message.bot.ban_chat_member.side_effect = TelegramUnavailable("timeout")
+
+        async def run():
+            with mock.patch.object(
+                guard_bot, "TelegramAPIError", TelegramUnavailable
+            ), mock.patch.object(
+                guard_bot, "require_admin", new=mock.AsyncMock(return_value=True)
+            ), mock.patch.object(guard_bot, "safe_log_action") as log_action:
+                await self.handlers["ban_user"](message)
+                log_action.assert_called_once()
+                self.assertEqual(log_action.call_args.args[3], "ban")
+        asyncio.run(run())
+        self.assertIn("تأیید شد", message.reply.await_args.args[0])
+
+    def test_unban_confirms_applied_state_after_ambiguous_telegram_error(self):
+        class TelegramUnavailable(Exception):
+            pass
+
+        target = SimpleNamespace(id=77, is_bot=False, full_name="Member")
+        message = self.make_message("unban", target)
+        message.bot.get_chat_member.side_effect = [
+            SimpleNamespace(status="kicked"),
+            SimpleNamespace(status="left", is_member=False),
+        ]
+        message.bot.unban_chat_member.side_effect = TelegramUnavailable("timeout")
+
+        async def run():
+            with mock.patch.object(
+                guard_bot, "TelegramAPIError", TelegramUnavailable
+            ), mock.patch.object(
+                guard_bot, "require_admin", new=mock.AsyncMock(return_value=True)
+            ), mock.patch.object(guard_bot, "safe_log_action") as log_action:
+                await self.handlers["unban_user"](message)
+                log_action.assert_called_once()
+                self.assertEqual(log_action.call_args.args[3], "unban")
+        asyncio.run(run())
+        self.assertIn("تأیید شد", message.reply.await_args.args[0])
+
+    def test_ban_does_not_claim_success_when_recheck_shows_member_not_banned(self):
+        class TelegramUnavailable(Exception):
+            pass
+
+        target = SimpleNamespace(id=77, is_bot=False, full_name="Member")
+        message = self.make_message("ban", target)
+        message.bot.get_chat_member.side_effect = [
+            SimpleNamespace(status="member"),
+            SimpleNamespace(status="member"),
+        ]
+        message.bot.ban_chat_member.side_effect = TelegramUnavailable("timeout")
+
+        async def run():
+            with mock.patch.object(
+                guard_bot, "TelegramAPIError", TelegramUnavailable
+            ), mock.patch.object(
+                guard_bot, "require_admin", new=mock.AsyncMock(return_value=True)
+            ), mock.patch.object(guard_bot, "safe_log_action") as log_action:
+                await self.handlers["ban_user"](message)
+                log_action.assert_not_called()
+        asyncio.run(run())
+        self.assertIn("مسدود نشده", message.reply.await_args.args[0])
+
+    def test_unban_keeps_unknown_outcome_when_recheck_fails(self):
+        class TelegramUnavailable(Exception):
+            pass
+
+        target = SimpleNamespace(id=77, is_bot=False, full_name="Member")
+        message = self.make_message("unban", target)
+        message.bot.get_chat_member.side_effect = [
+            SimpleNamespace(status="kicked"),
+            TelegramUnavailable("lookup timeout"),
+        ]
+        message.bot.unban_chat_member.side_effect = TelegramUnavailable("request timeout")
+
+        async def run():
+            with mock.patch.object(
+                guard_bot, "TelegramAPIError", TelegramUnavailable
+            ), mock.patch.object(
+                guard_bot, "require_admin", new=mock.AsyncMock(return_value=True)
+            ), mock.patch.object(guard_bot, "safe_log_action") as log_action:
+                await self.handlers["unban_user"](message)
+                log_action.assert_not_called()
+        with self.assertLogs(guard_bot.logger, level="WARNING"):
+            asyncio.run(run())
+        self.assertIn("نامشخص", message.reply.await_args.args[0])
+
+
 if __name__ == "__main__":
     unittest.main()
