@@ -56,8 +56,10 @@ class PlayerObserverCliTests(unittest.TestCase):
 
         client = Mock()
         client.is_connected.return_value = False
+        monitor = __import__("app.player_observer", fromlist=["ObserverFrameMonitor"]).ObserverFrameMonitor(-100123)
         with self.assertRaisesRegex(RuntimeError, "connection was lost"):
-            ensure_observer_connected(client)
+            ensure_observer_connected(client, monitor)
+        self.assertFalse(monitor.snapshot()["connected"])
         client.is_connected.assert_called_once_with()
 
     def test_cleanup_leaves_call_before_disconnecting(self):
