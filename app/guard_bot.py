@@ -51,8 +51,17 @@ async def is_group_admin(message):
         not message.chat
         or not is_allowed_group(message.chat.id)
         or message.chat.type not in ("group", "supergroup")
-        or not message.from_user
     ):
+        return False
+
+    # Telegram represents an anonymous group administrator with
+    # sender_chat equal to the group itself. A channel posting into the group
+    # has its own chat ID and must never inherit admin privileges from a
+    # compatibility from_user field.
+    if message.sender_chat:
+        return message.sender_chat.id == message.chat.id
+
+    if not message.from_user:
         return False
     try:
         member = await message.bot.get_chat_member(message.chat.id, message.from_user.id)
@@ -154,7 +163,7 @@ async def is_sender_admin(message):
     if not message.from_user:
         return False
     try:
-        member = await message.bot.get_chat_member(message.chat.id, message.from_user.id)
+        member = await message.bot.get_chat_member(message.chat.id, get_moderation_actor_id(message))
         return member.status in ("creator", "administrator")
     except TelegramAPIError as exc:
         # Fail safely: a temporary Telegram API error must not cause an
@@ -318,7 +327,7 @@ def build_dispatcher(bot):
             logger.exception("Could not save setting %s for chat %s", key, message.chat.id)
             await message.reply("ذخیره تنظیمات انجام نشد؛ وضعیت قبلی بدون تغییر باقی ماند.")
             return
-        safe_log_action(message.chat.id, message.from_user.id, None, command,
+        safe_log_action(message.chat.id, get_moderation_actor_id(message), None, command,
                    "setting={}".format(value))
         await message.reply("{} {} شد.".format(
             key, "روشن" if value == "1" else "خاموش"
@@ -436,7 +445,7 @@ def build_dispatcher(bot):
             await message.reply("برای اخطار، روی پیام کاربر ریپلای کن و /warn بفرست.")
             return
         target = message.reply_to_message.from_user
-        if is_protected_moderation_target(target, message.from_user.id):
+        if is_protected_moderation_target(target, get_moderation_actor_id(message)):
             await message.reply("برای این کاربر نمی‌توان اخطار ثبت کرد.")
             return
         try:
@@ -451,7 +460,7 @@ def build_dispatcher(bot):
                 "هیچ اخطاری ثبت نشد."
             )
             return
-        if is_protected_moderation_target(target, message.from_user.id, target_member):
+        if is_protected_moderation_target(target, get_moderation_actor_id(message), target_member):
             await message.reply("برای مدیران گروه اخطار ثبت نمی‌شود.")
             return
         if not is_active_group_member(target_member):
@@ -459,7 +468,7 @@ def build_dispatcher(bot):
             return
         reason = (message.get_args() or "بدون توضیح").strip()[:500]
         try:
-            add_warning(message.chat.id, target.id, message.from_user.id, reason)
+            add_warning(message.chat.id, target.id, get_moderation_actor_id(message), reason)
         except sqlite3.Error:
             logger.exception(
                 "Could not save warning in chat %s for user %s",
@@ -476,12 +485,12 @@ def build_dispatcher(bot):
                 "Warning saved but count failed in chat %s for user %s",
                 message.chat.id, target.id,
             )
-            safe_log_action(message.chat.id, message.from_user.id, target.id, "warn", reason)
+            safe_log_action(message.chat.id, get_moderation_actor_id(message), target.id, "warn", reason)
             await message.reply(
                 "اخطار ثبت شد، اما شمارش سوابق به‌دلیل خطای پایگاه‌داده ممکن نشد."
             )
             return
-        safe_log_action(message.chat.id, message.from_user.id, target.id, "warn", reason)
+        safe_log_action(message.chat.id, get_moderation_actor_id(message), target.id, "warn", reason)
         try:
             limit = int(get_setting(message.chat.id, "warning_limit", "3"))
         except sqlite3.Error:
@@ -521,7 +530,7 @@ def build_dispatcher(bot):
             logger.exception("Could not save warning limit for chat %s", message.chat.id)
             await message.reply("ذخیره سقف اخطار انجام نشد؛ مقدار قبلی حفظ شد.")
             return
-        safe_log_action(message.chat.id, message.from_user.id, None,
+        safe_log_action(message.chat.id, get_moderation_actor_id(message), None,
                    "set_warning_limit", str(limit))
         await message.reply("سقف اخطار این گروه روی {} تنظیم شد.".format(limit))
 
@@ -548,7 +557,7 @@ def build_dispatcher(bot):
                 )
                 await message.reply("پاک‌کردن سوابق اخطار به‌دلیل خطای پایگاه‌داده انجام نشد.")
                 return
-            safe_log_action(message.chat.id, message.from_user.id, target.id,
+            safe_log_action(message.chat.id, get_moderation_actor_id(message), target.id,
                        "clear_warnings", "removed={}".format(removed))
             await message.reply("تعداد {} اخطار از سوابق کاربر پاک شد.".format(removed))
             return
@@ -582,7 +591,7 @@ def build_dispatcher(bot):
             await message.reply("برای سکوت، روی پیام عضو ریپلای کن و مثلاً /mute 10m بفرست.")
             return
         target = message.reply_to_message.from_user
-        if is_protected_moderation_target(target, message.from_user.id):
+        if is_protected_moderation_target(target, get_moderation_actor_id(message)):
             await message.reply("نمی‌توان این کاربر را بی‌صدا کرد.")
             return
         duration_text = (message.get_args() or "").strip()
@@ -592,7 +601,7 @@ def build_dispatcher(bot):
             return
         try:
             target_member = await message.bot.get_chat_member(message.chat.id, target.id)
-            if is_protected_moderation_target(target, message.from_user.id, target_member):
+            if is_protected_moderation_target(target, get_moderation_actor_id(message), target_member):
                 await message.reply("امکان بی‌صدا کردن مدیران گروه وجود ندارد.")
                 return
             if not is_active_group_member(target_member):
@@ -612,7 +621,7 @@ def build_dispatcher(bot):
                 ),
                 until_date=until,
             )
-            safe_log_action(message.chat.id, message.from_user.id, target.id,
+            safe_log_action(message.chat.id, get_moderation_actor_id(message), target.id,
                        "mute", "duration_seconds={}".format(seconds))
             await message.reply("{} به مدت {} بی‌صدا شد.".format(target.full_name, duration_text))
         except (BadRequest, TelegramAPIError) as exc:
@@ -628,12 +637,12 @@ def build_dispatcher(bot):
             await message.reply("برای رفع سکوت، روی پیام عضو ریپلای کن و /unmute بفرست.")
             return
         target = message.reply_to_message.from_user
-        if is_protected_moderation_target(target, message.from_user.id):
+        if is_protected_moderation_target(target, get_moderation_actor_id(message)):
             await message.reply("برای این کاربر نمی‌توان رفع سکوت انجام داد.")
             return
         try:
             target_member = await message.bot.get_chat_member(message.chat.id, target.id)
-            if is_protected_moderation_target(target, message.from_user.id, target_member):
+            if is_protected_moderation_target(target, get_moderation_actor_id(message), target_member):
                 await message.reply("این کاربر مدیر گروه است و محدودیت سکوت ندارد.")
                 return
             if not is_active_group_member(target_member):
@@ -651,7 +660,7 @@ def build_dispatcher(bot):
                 message.chat.id, target.id,
                 permissions=types.ChatPermissions(**restored_permissions),
             )
-            safe_log_action(message.chat.id, message.from_user.id, target.id,
+            safe_log_action(message.chat.id, get_moderation_actor_id(message), target.id,
                        "unmute", "restrictions_cleared")
             await message.reply("محدودیت سکوت {} برداشته شد.".format(target.full_name))
         except (BadRequest, TelegramAPIError) as exc:
@@ -668,12 +677,12 @@ def build_dispatcher(bot):
             await message.reply("برای مسدودسازی، روی پیام عضو ریپلای کن و /ban بفرست.")
             return
         target = message.reply_to_message.from_user
-        if is_protected_moderation_target(target, message.from_user.id):
+        if is_protected_moderation_target(target, get_moderation_actor_id(message)):
             await message.reply("نمی‌توان این کاربر را مسدود کرد.")
             return
         try:
             target_member = await message.bot.get_chat_member(message.chat.id, target.id)
-            if is_protected_moderation_target(target, message.from_user.id, target_member):
+            if is_protected_moderation_target(target, get_moderation_actor_id(message), target_member):
                 await message.reply("امکان مسدودسازی مدیران گروه وجود ندارد.")
                 return
             if target_member.status == "kicked":
@@ -685,7 +694,7 @@ def build_dispatcher(bot):
             await message.bot.ban_chat_member(
                 message.chat.id, target.id, revoke_messages=False
             )
-            safe_log_action(message.chat.id, message.from_user.id, target.id,
+            safe_log_action(message.chat.id, get_moderation_actor_id(message), target.id,
                        "ban", "permanent")
             await message.reply("{} از گروه مسدود شد.".format(target.full_name))
         except (BadRequest, TelegramAPIError) as exc:
@@ -701,12 +710,12 @@ def build_dispatcher(bot):
             await message.reply("برای رفع مسدودی، روی پیام قبلی کاربر ریپلای کن و /unban بفرست.")
             return
         target = message.reply_to_message.from_user
-        if is_protected_moderation_target(target, message.from_user.id):
+        if is_protected_moderation_target(target, get_moderation_actor_id(message)):
             await message.reply("برای این کاربر نمی‌توان رفع مسدودی انجام داد.")
             return
         try:
             target_member = await message.bot.get_chat_member(message.chat.id, target.id)
-            if is_protected_moderation_target(target, message.from_user.id, target_member):
+            if is_protected_moderation_target(target, get_moderation_actor_id(message), target_member):
                 await message.reply("این کاربر مدیر گروه است و مسدود نیست.")
                 return
             if not is_banned_group_member(target_member):
@@ -715,7 +724,7 @@ def build_dispatcher(bot):
             await message.bot.unban_chat_member(
                 message.chat.id, target.id, only_if_banned=True
             )
-            safe_log_action(message.chat.id, message.from_user.id, target.id,
+            safe_log_action(message.chat.id, get_moderation_actor_id(message), target.id,
                        "unban", "only_if_banned")
             await message.reply("مسدودی {} برداشته شد؛ کاربر می‌تواند دوباره با لینک دعوت وارد شود.".format(target.full_name))
         except (BadRequest, TelegramAPIError) as exc:
@@ -752,13 +761,13 @@ def build_dispatcher(bot):
             return
         if command == "addword":
             try:
-                added = add_blocked_word(message.chat.id, word, message.from_user.id)
+                added = add_blocked_word(message.chat.id, word, get_moderation_actor_id(message))
             except sqlite3.Error:
                 logger.exception("Could not add blocked word for chat %s", message.chat.id)
                 await message.reply("افزودن عبارت انجام نشد؛ پایگاه‌داده خطا داد.")
                 return
             if added:
-                safe_log_action(message.chat.id, message.from_user.id, None, "add_blocked_word", word)
+                safe_log_action(message.chat.id, get_moderation_actor_id(message), None, "add_blocked_word", word)
                 await message.reply("این عبارت به فهرست ممنوعه اضافه شد.")
             else:
                 await message.reply("این عبارت قبلاً ثبت شده یا معتبر نیست.")
@@ -770,7 +779,7 @@ def build_dispatcher(bot):
                 await message.reply("حذف عبارت انجام نشد؛ پایگاه‌داده خطا داد.")
                 return
             if removed:
-                safe_log_action(message.chat.id, message.from_user.id, None, "remove_blocked_word", word)
+                safe_log_action(message.chat.id, get_moderation_actor_id(message), None, "remove_blocked_word", word)
                 await message.reply("عبارت از فهرست ممنوعه حذف شد.")
             else:
                 await message.reply("این عبارت در فهرست ممنوعه نبود.")
