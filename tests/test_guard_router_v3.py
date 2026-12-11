@@ -996,5 +996,70 @@ class GuardRouterV3Tests(unittest.TestCase):
             ensure.assert_not_called()
 
 
+    def test_welcome_greets_human_members_and_skips_bots(self):
+        message = self.make_message()
+        message.new_chat_members = [
+            SimpleNamespace(is_bot=False, full_name="New Member"),
+            SimpleNamespace(is_bot=True, full_name="New Bot"),
+        ]
+        with patch.object(self.module, "ensure_group") as ensure, patch.object(
+            self.module, "get_setting", return_value="1"
+        ):
+            asyncio.run(self.handler("welcome_new_members")(message))
+        ensure.assert_called_once_with(-100123, "Test")
+        message.answer.assert_awaited_once_with("خوش اومدی New Member! 🌱")
+
+    def test_welcome_setting_off_sends_no_message(self):
+        message = self.make_message()
+        message.new_chat_members = [SimpleNamespace(is_bot=False, full_name="New Member")]
+        with patch.object(self.module, "ensure_group"), patch.object(
+            self.module, "get_setting", return_value="0"
+        ):
+            asyncio.run(self.handler("welcome_new_members")(message))
+        message.answer.assert_not_awaited()
+
+    def test_welcome_ignores_non_allowlisted_group(self):
+        message = self.make_message()
+        message.new_chat_members = [SimpleNamespace(is_bot=False, full_name="New Member")]
+        with patch.object(self.module, "is_allowed_group", return_value=False), patch.object(
+            self.module, "ensure_group"
+        ) as ensure:
+            asyncio.run(self.handler("welcome_new_members")(message))
+        ensure.assert_not_called()
+        message.answer.assert_not_awaited()
+
+    def test_bot_membership_join_initializes_group(self):
+        update = SimpleNamespace(
+            chat=SimpleNamespace(id=-100123, title="Test", type="supergroup"),
+            new_chat_member=SimpleNamespace(status="administrator"),
+        )
+        callback = self.router.my_chat_member.handlers[0].callback
+        with patch.object(self.module, "ensure_group") as ensure:
+            asyncio.run(callback(update))
+        ensure.assert_called_once_with(-100123, "Test")
+
+    def test_bot_membership_removal_preserves_group_data(self):
+        update = SimpleNamespace(
+            chat=SimpleNamespace(id=-100123, title="Test", type="supergroup"),
+            new_chat_member=SimpleNamespace(status="kicked"),
+        )
+        callback = self.router.my_chat_member.handlers[0].callback
+        with patch.object(self.module, "ensure_group") as ensure:
+            asyncio.run(callback(update))
+        ensure.assert_not_called()
+
+    def test_bot_membership_event_ignores_non_allowlisted_group(self):
+        update = SimpleNamespace(
+            chat=SimpleNamespace(id=-100123, title="Test", type="supergroup"),
+            new_chat_member=SimpleNamespace(status="administrator"),
+        )
+        callback = self.router.my_chat_member.handlers[0].callback
+        with patch.object(self.module, "is_allowed_group", return_value=False), patch.object(
+            self.module, "ensure_group"
+        ) as ensure:
+            asyncio.run(callback(update))
+        ensure.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
