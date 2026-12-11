@@ -334,14 +334,17 @@ class PlayerControllerTests(unittest.IsolatedAsyncioTestCase):
         self.controller._started_at[-1001] = time.monotonic() - 2
         next_state = state(item_id=2, source="https://example.test/next.mp3")
 
+        attempts = {"count": 0}
+
         def advance(chat_id, expected_item_id):
             self.assertEqual((chat_id, expected_item_id), (-1001, 1))
+            attempts["count"] += 1
+            if attempts["count"] == 1:
+                raise RuntimeError("temporary database failure")
             self.states = [next_state]
             return {"id": 2}
 
-        self.controller.advance_func = Mock(
-            side_effect=[RuntimeError("temporary database failure"), advance(-1001, 1)]
-        )
+        self.controller.advance_func = Mock(side_effect=advance)
         result = await self.controller.handle_stream_end(-1001)
 
         self.assertFalse(result)
