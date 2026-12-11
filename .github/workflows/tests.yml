@@ -39,6 +39,8 @@ jobs:
         run: python -m unittest discover -s tests -p "test_group_access_v3.py" -v
       - name: Test isolated GUARD router migration
         run: python -m unittest discover -s tests -p "test_guard_router_v3.py" -v
+      - name: Test isolated GUARD polling lifecycle
+        run: python -m unittest discover -s tests -p "test_guard_bot_v3_lifecycle.py" -v
   unit-tests:
     name: unit-tests (Python ${{ matrix.python-version }})
     runs-on: ubuntu-22.04
