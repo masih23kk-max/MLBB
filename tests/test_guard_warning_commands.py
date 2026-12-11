@@ -32,7 +32,7 @@ class GuardWarningCommandTests(unittest.TestCase):
                     return_value=SimpleNamespace(status="member")
                 )
             ),
-            reply_to_message=SimpleNamespace(from_user=target),
+            reply_to_message=SimpleNamespace(from_user=target, sender_chat=None),
             reply=mock.AsyncMock(),
             get_args=lambda: args,
             get_command=lambda: "/" + command,
