@@ -277,7 +277,7 @@ class PlayerStorageTests(unittest.TestCase):
                 # If skip wins, the stale stream-end event cannot advance it.
                 self.assertIn(state["item_id"], (second_id, third_id))
                 if state["item_id"] == second_id:
-                    self.assertIsNone(skipped) is False
+                    self.assertEqual(skipped["id"], second_id)
                     self.assertFalse(advanced)
                     self.assertEqual(queued_ids, [third_id])
                 else:
