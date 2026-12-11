@@ -1,4 +1,4 @@
-# Isolated dependency set for validating the aiogram 3 migration adapter.
-# The production requirements.txt remains on aiogram 2 until both bots migrate.
+# Runtime dependencies for the migrated GUARD and PLAYER aiogram 3 entry points.
+# Use Python 3.11 or newer. requirements.txt remains for legacy regression tests only.
 aiogram==3.34.0
 python-dotenv==1.0.1
