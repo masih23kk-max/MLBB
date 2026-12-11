@@ -26,7 +26,13 @@ def validate_media_source(source):
         raise ValueError("only HTTP and HTTPS media URLs are allowed")
     if not hostname or parsed.username is not None or parsed.password is not None:
         raise ValueError("media URL must have a public host and no embedded credentials")
-    host = hostname.rstrip(".").lower()
+    # Normalize IDNs before checking host suffixes. Unicode full-stop
+    # variants (\u3002, \uff0e, \uff61) are mapped to ASCII dots by IDNA;
+    # without this, localhost-lookalike names can bypass suffix checks.
+    try:
+        host = hostname.encode("idna").decode("ascii").rstrip(".").lower()
+    except UnicodeError:
+        raise ValueError("media URL host is malformed")
     if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
         raise ValueError("local network hosts are not allowed")
     try:
