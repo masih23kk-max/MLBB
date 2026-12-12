@@ -213,8 +213,8 @@ def create_customer_store_router():
             try:
                 await message.bot.send_message(
                     OWNER_TELEGRAM_ID,
-                    "رسید جدید برای سفارش #{order_id} ثبت شد.\\n"
-                    "مشتری: {customer_id} | گروه: {chat_id}\\n"
+                    "رسید جدید برای سفارش #{order_id} ثبت شد.\n"
+                    "مشتری: {customer_id} | گروه: {chat_id}\n"
                     "برای بررسی رسید و تصمیم‌گیری: /payments".format(
                         order_id=order_id, customer_id=message.from_user.id,
                         chat_id=message.chat.id,
