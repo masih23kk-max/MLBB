@@ -166,8 +166,8 @@ def create_customer_store_router():
                     currency=order["currency"], services="، ".join(order["services"]),
                 )
             )
-        lines.append("\\nلغو سفارش پرداخت‌نشده: /cancel ORDER_ID")
-        await message.answer("\\n\\n".join(lines))
+        lines.append("\nلغو سفارش پرداخت‌نشده: /cancel ORDER_ID")
+        await message.answer("\n\n".join(lines))
 
     @router.message(Command("cancel"))
     async def cancel_customer_order(message: Message):
