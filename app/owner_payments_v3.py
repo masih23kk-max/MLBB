@@ -177,7 +177,10 @@ def create_owner_payments_router():
             "سرویس‌ها: {services}\n"
             "اعتبار: {days} روز\n"
             "ربات‌ها هنوز فعال نشده‌اند؛ برای فعال‌سازی باید فرمان مالک در گروه ارسال شود."
-            .format(order_id=order_id, services=services, days=days)
+            .format(
+                order_id=order_id, services=services,
+                days=days if days is not None else (result.get("duration_days") or "مدت سفارشی"),
+            )
         )
 
     @router.message(Command("reject"))
