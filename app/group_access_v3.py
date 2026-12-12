@@ -13,6 +13,13 @@ from app.group_entitlements import is_group_service_active, is_owner, parse_owne
 logger = logging.getLogger(__name__)
 
 
+def _is_activation_candidate(text):
+    try:
+        return parse_owner_activation_command(text) is not None
+    except ValueError:
+        return str(text or '').strip().startswith('مدت تست')
+
+
 def is_allowed_group(chat_id, service=None):
     """Use per-group entitlements when owner mode is configured.
 
@@ -78,7 +85,7 @@ class AllowedGroupMiddleware:
             OWNER_TELEGRAM_ID is not None
             and is_owner(getattr(sender, "id", None))
             and getattr(source, "sender_chat", None) is None
-            and parse_owner_activation_command(text) is not None
+            and _is_activation_candidate(text)
         )
         authorized = owner_command or is_allowed_group(chat_id, self.service)
 
