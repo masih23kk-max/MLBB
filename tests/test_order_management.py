@@ -35,6 +35,53 @@ class OrderManagementTests(unittest.TestCase):
         orders.submit_payment(order_id, self.customer, "telegram-file-id-123", "رسید پرداخت")
         return order_id
 
+    def test_owner_managed_catalog_creates_orders_at_server_price(self):
+        code = orders.create_plan(
+            self.owner, "guard-month", "GUARD ماهانه", 30, 750000, "IRT", ("guard",)
+        )
+        self.assertEqual(code, "guard-month")
+        self.assertEqual(
+            orders.list_active_plans(),
+            [{
+                "plan_code": "guard-month",
+                "title": "GUARD ماهانه",
+                "duration_days": 30,
+                "amount_minor": 750000,
+                "currency": "IRT",
+                "services": ["guard"],
+            }],
+        )
+        order_id = orders.create_order_from_plan(
+            self.customer, self.chat, "GUARD-MONTH"
+        )
+        with database.get_connection() as db:
+            row = db.execute(
+                "SELECT amount_minor, currency, plan_code FROM purchase_orders WHERE id=?",
+                (order_id,),
+            ).fetchone()
+            services = db.execute(
+                "SELECT service FROM purchase_order_services WHERE order_id=?",
+                (order_id,),
+            ).fetchall()
+        self.assertEqual(
+            (row["amount_minor"], row["currency"], row["plan_code"]),
+            (750000, "IRT", "guard-month"),
+        )
+        self.assertEqual([r["service"] for r in services], ["guard"])
+
+    def test_only_owner_can_manage_catalog_and_inactive_plan_cannot_be_bought(self):
+        with self.assertRaises(orders.OrderAuthorizationError):
+            orders.create_plan(
+                self.owner + 1, "test", "Test", 7, 1000, "IRT", ("player",)
+            )
+        orders.create_plan(
+            self.owner, "player-week", "PLAYER هفتگی", 7, 100000, "IRT", ("player",)
+        )
+        orders.set_plan_active(self.owner, "player-week", False)
+        self.assertEqual(orders.list_active_plans(), [])
+        with self.assertRaises(orders.OrderError):
+            orders.create_order_from_plan(self.customer, self.chat, "player-week")
+
     def test_order_creation_does_not_grant_entitlement(self):
         order_id = orders.create_order(
             self.customer, self.chat, ("guard",), "monthly", 100000, "IRT"
