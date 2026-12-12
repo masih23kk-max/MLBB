@@ -178,6 +178,7 @@ def initialize_database():
         customer_id INTEGER NOT NULL,
         chat_id INTEGER NOT NULL,
         plan_code TEXT NOT NULL,
+        duration_days INTEGER CHECK (duration_days BETWEEN 1 AND 3650),
         amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
         currency TEXT NOT NULL,
         status TEXT NOT NULL DEFAULT 'pending_payment'
