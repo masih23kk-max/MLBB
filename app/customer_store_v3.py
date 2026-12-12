@@ -6,7 +6,7 @@ from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import Command
 from aiogram.types import Message
 
-from app.config import PLAYER_BOT_TOKEN
+from app.config import OWNER_TELEGRAM_ID, PLAYER_BOT_TOKEN
 from app.order_management import (
     OrderAuthorizationError,
     OrderError,
@@ -209,6 +209,19 @@ def create_customer_store_router():
         except (OrderError, OrderAuthorizationError, ValueError) as exc:
             await message.answer("ثبت رسید انجام نشد: {}".format(exc))
             return
+        if OWNER_TELEGRAM_ID is not None:
+            try:
+                await message.bot.send_message(
+                    OWNER_TELEGRAM_ID,
+                    "رسید جدید برای سفارش #{order_id} ثبت شد.\\n"
+                    "مشتری: {customer_id} | گروه: {chat_id}\\n"
+                    "برای بررسی رسید و تصمیم‌گیری: /payments".format(
+                        order_id=order_id, customer_id=message.from_user.id,
+                        chat_id=message.chat.id,
+                    ),
+                )
+            except TelegramAPIError:
+                logger.info("Owner notification unavailable; receipt remains in review queue")
         await message.answer(
             "رسید سفارش #{} ثبت شد و برای بررسی به مالک سامانه ارسال می‌شود."
             .format(order_id)
