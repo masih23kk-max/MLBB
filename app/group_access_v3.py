@@ -81,17 +81,26 @@ class AllowedGroupMiddleware:
         chat_id = getattr(chat, "id", None) if chat is not None else None
         sender = getattr(source, "from_user", None) if source is not None else None
         text = getattr(source, "text", None) if source is not None else None
-        owner_command = (
+        owner_identity = (
             OWNER_TELEGRAM_ID is not None
             and is_owner(getattr(sender, "id", None))
             and getattr(source, "sender_chat", None) is None
-            and _is_activation_candidate(text)
         )
-        authorized = owner_command or is_allowed_group(chat_id, self.service)
+        owner_command = owner_identity and _is_activation_candidate(text)
+        owner_payment_command = (
+            owner_identity
+            and getattr(chat, "type", None) == "private"
+            and str(text or "").split(maxsplit=1)[0].split("@", 1)[0].lower()
+            in ("/payments", "/approve", "/reject")
+        )
+        authorized = owner_command or owner_payment_command or is_allowed_group(chat_id, self.service)
 
         if (
             chat is None
-            or getattr(chat, "type", None) not in ("group", "supergroup")
+            or not (
+                getattr(chat, "type", None) in ("group", "supergroup")
+                or owner_payment_command
+            )
             or not authorized
         ):
             logger.warning(
