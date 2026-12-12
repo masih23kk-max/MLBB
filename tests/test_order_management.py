@@ -95,6 +95,37 @@ class OrderManagementTests(unittest.TestCase):
         with self.assertRaises(orders.OrderError):
             orders.create_order_from_plan(self.customer, self.chat, "player-week")
 
+    def test_customer_can_list_only_their_own_orders(self):
+        first = orders.create_order(
+            self.customer, self.chat, ("guard",), "guard30", 100000, "IRT"
+        )
+        orders.create_order(
+            self.customer + 1, self.chat - 1, ("player",), "player30", 200000, "IRT"
+        )
+        listed = orders.list_customer_orders(self.customer)
+        self.assertEqual([item["order_id"] for item in listed], [first])
+        self.assertEqual(listed[0]["services"], ["guard"])
+        self.assertEqual(listed[0]["status"], "pending_payment")
+
+    def test_customer_can_cancel_only_their_unpaid_order(self):
+        order_id = orders.create_order(
+            self.customer, self.chat, ("guard",), "guard30", 100000, "IRT"
+        )
+        self.assertEqual(orders.cancel_order(order_id, self.customer), order_id)
+        self.assertEqual(
+            orders.list_customer_orders(self.customer)[0]["status"], "cancelled"
+        )
+        with self.assertRaises(orders.OrderAuthorizationError):
+            orders.cancel_order(order_id, self.customer + 1)
+
+    def test_customer_cannot_cancel_submitted_or_approved_orders(self):
+        order_id = self.make_submitted_order(("guard",))
+        with self.assertRaises(orders.OrderError):
+            orders.cancel_order(order_id, self.customer)
+        orders.review_payment(order_id, self.owner, True, self.future_expiry())
+        with self.assertRaises(orders.OrderError):
+            orders.cancel_order(order_id, self.customer)
+
     def test_order_creation_does_not_grant_entitlement(self):
         order_id = orders.create_order(
             self.customer, self.chat, ("guard",), "monthly", 100000, "IRT"
