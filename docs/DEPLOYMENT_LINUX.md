@@ -76,8 +76,11 @@ live under `/var/lib/mlbb`, a systemd-managed state directory with mode 0700.
    Customers use a private chat with GUARD:
    - `/plans` lists the currently available plans.
    - `/buy PLAN_CODE GROUP_ID` creates an order at the server-stored price.
-     The buyer must be a group owner/admin, GUARD must already be in the group,
-     and PLAYER must also be present when the plan includes PLAYER.
+     The buyer must be a group owner/admin, GUARD must be an administrator with
+     delete-message and restrict-member permissions, and PLAYER must also be
+     present when the plan includes PLAYER.
+   - `/orders` lists the customer's recent orders; `/cancel ORDER_ID` cancels
+     only that customer's order while it is still unpaid.
    - Send a receipt as a photo or document with caption
      `/receipt ORDER_ID [NOTE]`. The order must belong to that Telegram user.
 
