@@ -120,6 +120,17 @@ class GroupEntitlementTests(unittest.TestCase):
         access.revoke_group_service(self.chat, "guard", self.owner)
         self.assertFalse(access.is_group_service_active(self.chat, "guard", self.now))
 
+    def test_owner_command_receipt_is_claimed_only_once(self):
+        self.assertTrue(access.claim_owner_command(
+            self.chat, 100, self.owner, "جفت فعال"
+        ))
+        self.assertFalse(access.claim_owner_command(
+            self.chat, 100, self.owner, "جفت فعال"
+        ))
+        self.assertTrue(access.claim_owner_command(
+            self.chat, 101, self.owner, "جفت فعال"
+        ))
+
     def test_activation_audit_records_actor_and_service(self):
         access.approve_group_service(self.chat, "player", self.owner, now=self.now)
         access.activate_group_service(
