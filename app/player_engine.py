@@ -6,6 +6,7 @@ and session strings must remain local and must never be committed.
 
 import inspect
 
+from app import config
 from app.media_source import validate_media_source
 from app.group_access_common import is_configured_group as is_allowed_group
 
@@ -61,7 +62,7 @@ async def start_engine(engine):
     return await engine.start()
 
 
-async def play_source(engine, chat_id, source):
+async def play_source(engine, chat_id, source, media_type=None):
     """Asynchronously start a source in an existing or auto-started group call.
 
     The MTProto account must be allowed to join the group call and the source
@@ -74,4 +75,30 @@ async def play_source(engine, chat_id, source):
     if not is_allowed_group(chat_id):
         raise ValueError("chat_id is not the configured MLBB group")
     source = validate_media_source(source)
-    return await engine.play(chat_id, source)
+    media_proxy = config.PLAYER_MEDIA_HTTP_PROXY
+    if media_proxy:
+        if media_type not in ("audio", "video"):
+            raise ValueError("media_type must be audio or video when a media proxy is configured")
+        try:
+            from pytgcalls.types import AudioQuality, MediaStream, VideoQuality
+        except ImportError as exc:
+            raise PlayerEngineUnavailable(
+                "The configured media proxy requires the PyTgCalls MediaStream runtime."
+            ) from exc
+        ffmpeg_parameters = "-http_proxy {}".format(media_proxy)
+        if media_type == "video":
+            media_input = MediaStream(
+                source,
+                AudioQuality.HIGH,
+                VideoQuality.HD_720p,
+                ffmpeg_parameters=ffmpeg_parameters,
+            )
+        else:
+            media_input = MediaStream(
+                source,
+                AudioQuality.HIGH,
+                ffmpeg_parameters=ffmpeg_parameters,
+            )
+    else:
+        media_input = source
+    return await engine.play(chat_id, media_input)
