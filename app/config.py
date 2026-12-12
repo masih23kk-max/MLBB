@@ -1,6 +1,8 @@
 """Environment-backed configuration for MLBB."""
+import ipaddress
 import os
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 
@@ -63,6 +65,40 @@ ALLOWED_GROUP_ID = (
 GUARD_BOT_TOKEN = os.getenv("GUARD_BOT_TOKEN", "").strip()
 PLAYER_BOT_TOKEN = os.getenv("PLAYER_BOT_TOKEN", "").strip()
 
+
+def _read_player_media_http_proxy():
+    """Read a loopback-only HTTP proxy endpoint for FFmpeg media requests."""
+    raw_value = os.getenv("PLAYER_MEDIA_HTTP_PROXY", "").strip()
+    if not raw_value:
+        return None
+    try:
+        parsed = urlsplit(raw_value)
+        hostname = parsed.hostname
+        port = parsed.port
+    except ValueError:
+        raise RuntimeError("PLAYER_MEDIA_HTTP_PROXY must be a valid loopback HTTP proxy URL")
+    if (
+        parsed.scheme.lower() != "http"
+        or not hostname
+        or parsed.username is not None
+        or parsed.password is not None
+        or port is None
+        or parsed.path not in ("", "/")
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise RuntimeError(
+            "PLAYER_MEDIA_HTTP_PROXY must be http://127.0.0.1:PORT or http://[::1]:PORT"
+        )
+    try:
+        address = ipaddress.ip_address(hostname)
+    except ValueError:
+        raise RuntimeError("PLAYER_MEDIA_HTTP_PROXY host must be a loopback IP address")
+    if not address.is_loopback:
+        raise RuntimeError("PLAYER_MEDIA_HTTP_PROXY host must be a loopback IP address")
+    host = "[{}]".format(address.compressed) if address.version == 6 else address.compressed
+    return "http://{}:{}".format(host, port)
+
 def _read_owner_telegram_id():
     raw_value = os.getenv("OWNER_TELEGRAM_ID", "").strip()
     if not raw_value:
@@ -90,3 +126,5 @@ PLAYER_API_HASH = os.getenv("PLAYER_API_HASH", "").strip()
 PLAYER_SESSION_PATH = _resolve_database_path(
     os.getenv("PLAYER_SESSION_PATH", "data/mlbb_player")
 )
+# Optional loopback policy proxy for FFmpeg media fetches; not an egress boundary by itself.
+PLAYER_MEDIA_HTTP_PROXY = _read_player_media_http_proxy()
