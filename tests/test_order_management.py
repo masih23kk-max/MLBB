@@ -178,6 +178,50 @@ class OrderManagementTests(unittest.TestCase):
             datetime.fromisoformat(renewed), first_expiry + timedelta(days=29)
         )
 
+    def test_expired_subscription_approval_does_not_auto_reactivate(self):
+        first = self.make_submitted_order(("guard",))
+        orders.review_payment(first, self.owner, True, self.future_expiry())
+        with database.get_connection() as db:
+            db.execute(
+                "UPDATE group_service_access SET activation_mode='active', "
+                "subscription_expires_at=? WHERE chat_id=? AND service='guard'",
+                ((datetime.now(timezone.utc) - timedelta(days=1)).isoformat(), self.chat),
+            )
+        renewal = self.make_submitted_order(("guard",))
+        orders.review_payment(renewal, self.owner, True, self.future_expiry())
+        with database.get_connection() as db:
+            row = db.execute(
+                "SELECT activation_mode, subscription_expires_at FROM group_service_access "
+                "WHERE chat_id=? AND service='guard'", (self.chat,)
+            ).fetchone()
+        self.assertEqual(row["activation_mode"], "inactive")
+        self.assertGreater(
+            datetime.fromisoformat(row["subscription_expires_at"]),
+            datetime.now(timezone.utc) + timedelta(days=29),
+        )
+
+    def test_catalog_duration_can_approve_without_manual_expiry(self):
+        orders.create_plan(
+            self.owner, "short-test", "پلن آزمایشی", 14, 12345, "IRT", ("player",)
+        )
+        order_id = orders.create_order_from_plan(
+            self.customer, self.chat, "short-test"
+        )
+        orders.submit_payment(order_id, self.customer, "receipt-file")
+        result = orders.review_payment(order_id, self.owner, True)
+        self.assertEqual(result["duration_days"], 14)
+        with database.get_connection() as db:
+            row = db.execute(
+                "SELECT subscription_expires_at, activation_mode "
+                "FROM group_service_access WHERE chat_id=? AND service='player'",
+                (self.chat,),
+            ).fetchone()
+        self.assertEqual(row["activation_mode"], "inactive")
+        self.assertGreater(
+            datetime.fromisoformat(row["subscription_expires_at"]),
+            datetime.now(timezone.utc) + timedelta(days=13),
+        )
+
     def test_rejection_does_not_grant_entitlement(self):
         order_id = self.make_submitted_order(("player",))
         orders.review_payment(order_id, self.owner, False)
