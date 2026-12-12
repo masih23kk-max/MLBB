@@ -61,6 +61,22 @@ class OrderManagementTests(unittest.TestCase):
             row = db.execute("SELECT status, receipt_file_id FROM payment_submissions").fetchone()
         self.assertEqual((row["status"], row["receipt_file_id"]), ("submitted", "telegram-file-id-123"))
 
+    def test_order_accepts_only_one_payment_receipt(self):
+        order_id = self.make_submitted_order(("guard",))
+        with self.assertRaises(orders.OrderError):
+            orders.submit_payment(order_id, self.customer, "second-receipt")
+        with database.get_connection() as db:
+            count = db.execute(
+                "SELECT COUNT(*) AS total FROM payment_submissions WHERE order_id=?",
+                (order_id,),
+            ).fetchone()["total"]
+        self.assertEqual(count, 1)
+
+    def test_paid_approval_requires_explicit_expiry(self):
+        order_id = self.make_submitted_order(("guard",))
+        with self.assertRaises(ValueError):
+            orders.review_payment(order_id, self.owner, True)
+
     def test_non_owner_cannot_review_or_list_payments(self):
         order_id = self.make_submitted_order(("guard",))
         with self.assertRaises(orders.OrderAuthorizationError):

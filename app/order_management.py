@@ -82,20 +82,21 @@ def submit_payment(order_id, customer_id, receipt_file_id, customer_note=None):
         raise ValueError("customer_note must be at most 1000 characters")
     with get_connection() as connection:
         order = connection.execute(
-            "SELECT customer_id, status FROM purchase_orders WHERE id=?", (order_id,)
+            "SELECT customer_id FROM purchase_orders WHERE id=?", (order_id,)
         ).fetchone()
         if order is None or order["customer_id"] != customer_id:
             raise OrderAuthorizationError("Order not found for this customer.")
-        if order["status"] != "pending_payment":
+        claimed = connection.execute(
+            "UPDATE purchase_orders SET status='submitted', updated_at=CURRENT_TIMESTAMP "
+            "WHERE id=? AND customer_id=? AND status='pending_payment'",
+            (order_id, customer_id),
+        )
+        if claimed.rowcount != 1:
             raise OrderError("This order is not waiting for a payment receipt.")
         cursor = connection.execute(
             "INSERT INTO payment_submissions "
             "(order_id, customer_id, receipt_file_id, customer_note) VALUES (?, ?, ?, ?)",
             (order_id, customer_id, receipt_file_id.strip(), customer_note),
-        )
-        connection.execute(
-            "UPDATE purchase_orders SET status='submitted', updated_at=CURRENT_TIMESTAMP WHERE id=?",
-            (order_id,),
         )
     return cursor.lastrowid
 
@@ -166,14 +167,20 @@ def review_payment(order_id, actor_id, approve, subscription_expires_at=None):
         if not services:
             raise OrderError("Order has no services.")
         status = "approved" if approve else "rejected"
-        connection.execute(
-            "UPDATE payment_submissions SET status=?, reviewed_by=?, reviewed_at=CURRENT_TIMESTAMP "
-            "WHERE id=?", (status, actor_id, payment["id"])
-        )
-        connection.execute(
+        claimed = connection.execute(
             "UPDATE purchase_orders SET status=?, reviewed_by=?, reviewed_at=CURRENT_TIMESTAMP, "
-            "updated_at=CURRENT_TIMESTAMP WHERE id=?", (status, actor_id, order_id)
+            "updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='submitted'",
+            (status, actor_id, order_id),
         )
+        if claimed.rowcount != 1:
+            raise OrderError("This payment has already been reviewed.")
+        reviewed = connection.execute(
+            "UPDATE payment_submissions SET status=?, reviewed_by=?, reviewed_at=CURRENT_TIMESTAMP "
+            "WHERE id=? AND status='submitted'",
+            (status, actor_id, payment["id"]),
+        )
+        if reviewed.rowcount != 1:
+            raise OrderError("The pending receipt has already been reviewed.")
         if approve:
             connection.execute(
                 "INSERT OR IGNORE INTO groups (chat_id, title) VALUES (?, '')",
