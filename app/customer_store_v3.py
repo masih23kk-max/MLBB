@@ -102,10 +102,11 @@ def create_customer_store_router():
         if len(parts) != 3:
             await message.answer("قالب صحیح: /buy PLAN_CODE GROUP_ID")
             return
-        if not parts[2].lstrip("-").isdigit():
+        try:
+            chat_id = int(parts[2])
+        except ValueError:
             await message.answer("شناسه گروه باید عددی و منفی باشد.")
             return
-        chat_id = int(parts[2])
         if chat_id >= 0:
             await message.answer("شناسه گروه باید با علامت منفی شروع شود.")
             return
