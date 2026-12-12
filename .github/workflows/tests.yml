@@ -2,11 +2,63 @@ name: MLBB tests
 
 on:
   push:
+    branches:
+      - "**"
   pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mlbb-tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  unit-tests:
+
+  aiogram3-access-adapter:
+    name: aiogram 3 access adapter (Python 3.11)
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements-aiogram3.txt
+            requirements-player.txt
+      - name: Install isolated aiogram 3 dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-aiogram3.txt
+      - name: Verify aiogram 3 runtime
+        run: python -c "import aiogram; assert aiogram.__version__.split('.')[0] == '3', aiogram.__version__; print(aiogram.__version__)"
+      - name: Install optional PLAYER live-call runtime
+        run: python -m pip install -r requirements-player.txt
+      - name: Verify PLAYER live-call runtime imports
+        run: python -c "from telethon import TelegramClient; from pytgcalls import PyTgCalls; import app.player_service; print('PLAYER live-call runtime imports OK')"
+      - name: Check combined runtime dependencies
+        run: python -m pip check
+      - name: Test isolated group-access adapter
+        run: python -m unittest discover -s tests -p "test_group_access_v3.py" -v
+      - name: Test isolated GUARD router migration
+        run: python -m unittest discover -s tests -p "test_guard_router_v3.py" -v
+      - name: Test isolated GUARD polling lifecycle
+        run: python -m unittest discover -s tests -p "test_guard_bot_v3_lifecycle.py" -v
+      - name: Test isolated PLAYER router migration
+        run: python -m unittest discover -s tests -p "test_player_router_v3.py" -v
+      - name: Test isolated PLAYER polling lifecycle
+        run: python -m unittest discover -s tests -p "test_player_bot_v3_lifecycle.py" -v
+  unit-tests:
+    name: unit-tests (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -18,7 +70,34 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: requirements.txt
       - name: Install dependencies
-        run: python -m pip install -r requirements.txt
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Show runtime diagnostics
+        run: |
+          python --version
+          python -m pip --version
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
+
+  dependency-audit:
+    name: production dependency security audit
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pip-audit
+        run: python -m pip install --upgrade pip pip-audit
+      - name: Audit production runtime dependencies
+        run: >-
+          pip-audit
+          -r requirements-aiogram3.txt
+          -r requirements-player.txt

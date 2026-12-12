@@ -4,12 +4,36 @@ The caller must supply an already-authenticated Telethon client. Credentials
 and session strings must remain local and must never be committed.
 """
 
+import inspect
+
 from app.media_source import validate_media_source
-from app.group_access import is_allowed_group
+from app.group_access_common import is_configured_group as is_allowed_group
 
 
 class PlayerEngineUnavailable(RuntimeError):
     """Raised when the optional streaming runtime is not installed."""
+
+
+class PlayerEngineHealthError(RuntimeError):
+    """Raised when the public engine status probe repeatedly fails."""
+
+
+async def get_engine_capture_statuses(engine):
+    """Return public per-chat outgoing capture states when supported.
+
+    PyTgCalls 3.x exposes an async `calls` property. Its capture status
+    describes the local outgoing source state, not proof that remote listeners
+    receive audible media. Engines without this public property return None.
+    """
+    if inspect.getattr_static(type(engine), "calls", None) is None:
+        return None
+    active_calls = engine.calls
+    if inspect.isawaitable(active_calls):
+        active_calls = await active_calls
+    return {
+        chat_id: getattr(getattr(call, "capture", None), "name", None)
+        for chat_id, call in active_calls.items()
+    }
 
 
 def create_engine(telethon_client):

@@ -13,12 +13,12 @@ from app.guard_bot import (
 
 
 class ModerationActorIdTests(unittest.TestCase):
-    def test_prefers_real_user_id(self):
+    def test_sender_chat_is_preserved_as_origin_when_present(self):
         message = SimpleNamespace(
             from_user=SimpleNamespace(id=123),
             sender_chat=SimpleNamespace(id=-1001),
         )
-        self.assertEqual(get_moderation_actor_id(message), 123)
+        self.assertEqual(get_moderation_actor_id(message), -1001)
 
     def test_uses_sender_chat_id_for_channel_posts(self):
         message = SimpleNamespace(from_user=None, sender_chat=SimpleNamespace(id=-1001))
@@ -95,7 +95,7 @@ class AdminVerificationTests(unittest.TestCase):
             )
             with mock.patch.object(guard_bot, "TelegramAPIError", TelegramUnavailable):
                 with self.assertLogs("app.guard_bot", level="WARNING"):
-                    self.assertTrue(await guard_bot.is_sender_admin(message))
+                    self.assertIsNone(await guard_bot.is_sender_admin(message))
 
         asyncio.run(run())
 

@@ -1,5 +1,6 @@
 """Persistence helpers for MLBB GUARD group settings and moderation."""
 import hashlib
+import json
 import time
 
 from app.database import get_connection
@@ -17,20 +18,74 @@ DEFAULT_SETTINGS = {
     "forwardlock_enabled": "0",
 }
 
+_MUTE_BASE_PERMISSION_KEYS = frozenset((
+    "can_send_messages",
+    "can_send_polls",
+    "can_send_other_messages",
+    "can_add_web_page_previews",
+))
+_MUTE_GRANULAR_PERMISSION_KEYS = frozenset((
+    "can_send_audios",
+    "can_send_documents",
+    "can_send_photos",
+    "can_send_videos",
+    "can_send_video_notes",
+    "can_send_voice_notes",
+))
+
+
+def _valid_mute_permissions(value):
+    """Accept only complete legacy or modern Telegram permission snapshots."""
+    if not isinstance(value, dict):
+        return False
+    keys = set(value)
+    valid_shapes = (
+        _MUTE_BASE_PERMISSION_KEYS | _MUTE_GRANULAR_PERMISSION_KEYS,
+        _MUTE_BASE_PERMISSION_KEYS | {"can_send_media_messages"},
+    )
+    return (
+        keys in valid_shapes
+        and all(type(permission) is bool for permission in value.values())
+    )
+
 
 def ensure_group(chat_id, title):
     with get_connection() as connection:
-        connection.execute(
-            "INSERT INTO groups (chat_id, title) VALUES (?, ?) "
-            "ON CONFLICT(chat_id) DO UPDATE SET title = excluded.title",
-            (chat_id, title or ""),
-        )
-        for key, value in DEFAULT_SETTINGS.items():
+        normalized_title = title or ""
+        existing = connection.execute(
+            "SELECT title FROM groups WHERE chat_id = ?", (chat_id,)
+        ).fetchone()
+        if existing is None:
+            # Another process may register the same group between SELECT and
+            # INSERT, so keep the insert conflict-safe.
             connection.execute(
-                "INSERT OR IGNORE INTO group_settings "
-                "(chat_id, setting_key, setting_value) VALUES (?, ?, ?)",
-                (chat_id, key, value),
+                "INSERT OR IGNORE INTO groups (chat_id, title) VALUES (?, ?)",
+                (chat_id, normalized_title),
             )
+            existing = connection.execute(
+                "SELECT title FROM groups WHERE chat_id = ?", (chat_id,)
+            ).fetchone()
+        # The hot path for an already-known group is read-only. Only acquire a
+        # SQLite write transaction when its title actually changed.
+        if existing is not None and existing["title"] != normalized_title:
+            connection.execute(
+                "UPDATE groups SET title = ? WHERE chat_id = ?",
+                (normalized_title, chat_id),
+            )
+        existing_settings = {
+            row["setting_key"]
+            for row in connection.execute(
+                "SELECT setting_key FROM group_settings WHERE chat_id = ?",
+                (chat_id,),
+            ).fetchall()
+        }
+        for key, value in DEFAULT_SETTINGS.items():
+            if key not in existing_settings:
+                connection.execute(
+                    "INSERT OR IGNORE INTO group_settings "
+                    "(chat_id, setting_key, setting_value) VALUES (?, ?, ?)",
+                    (chat_id, key, value),
+                )
 
 
 def get_setting(chat_id, key, default=None):
@@ -227,3 +282,45 @@ def get_group_stats(chat_id):
             (chat_id,),
         ).fetchone()["total"]
     return {"warnings": warnings, "actions": actions, "blocked_words": blocked}
+
+
+
+def save_mute_permissions(chat_id, user_id, permissions):
+    """Persist the exact pre-mute permission snapshot for one group member."""
+    if not _valid_mute_permissions(permissions):
+        raise ValueError("permissions snapshot must contain known boolean Telegram permissions")
+    payload = json.dumps(permissions, sort_keys=True, separators=(",", ":"))
+    with get_connection() as connection:
+        connection.execute(
+            "INSERT INTO user_mute_permissions (chat_id, user_id, permissions_json) "
+            "VALUES (?, ?, ?) ON CONFLICT(chat_id, user_id) DO UPDATE SET "
+            "permissions_json = excluded.permissions_json, created_at = CURRENT_TIMESTAMP",
+            (chat_id, user_id, payload),
+        )
+
+
+def get_mute_permissions(chat_id, user_id):
+    """Return a saved pre-mute permission snapshot, or None when unavailable."""
+    with get_connection() as connection:
+        row = connection.execute(
+            "SELECT permissions_json FROM user_mute_permissions "
+            "WHERE chat_id = ? AND user_id = ?",
+            (chat_id, user_id),
+        ).fetchone()
+    if row is None:
+        return None
+    try:
+        value = json.loads(row["permissions_json"])
+    except (TypeError, ValueError):
+        return None
+    return value if _valid_mute_permissions(value) else None
+
+
+def delete_mute_permissions(chat_id, user_id):
+    """Remove a saved snapshot only after the mute is safely rolled back/restored."""
+    with get_connection() as connection:
+        cursor = connection.execute(
+            "DELETE FROM user_mute_permissions WHERE chat_id = ? AND user_id = ?",
+            (chat_id, user_id),
+        )
+        return cursor.rowcount

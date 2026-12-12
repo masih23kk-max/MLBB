@@ -1,4 +1,6 @@
 """Entry point and moderation handlers for MLBB GUARD."""
+import asyncio
+import functools
 import logging
 import sqlite3
 from datetime import datetime, timedelta
@@ -6,7 +8,7 @@ from datetime import datetime, timedelta
 from aiogram import Bot, Dispatcher, executor, types
 from aiogram.utils.exceptions import BadRequest, TelegramAPIError
 
-from app.config import ALLOWED_GROUP_ID, GUARD_BOT_TOKEN, LOG_LEVEL
+from app.config import ALLOWED_GROUP_IDS, GUARD_BOT_TOKEN, LOG_LEVEL
 from app.group_access import AllowedGroupMiddleware, is_allowed_group
 from app.database import initialize_database
 from app.moderation import build_unmute_permissions, parse_duration
@@ -30,6 +32,9 @@ from app.guard_storage import (
     log_action,
     record_message,
     set_setting,
+    save_mute_permissions,
+    get_mute_permissions,
+    delete_mute_permissions,
 )
 
 logging.basicConfig(level=getattr(logging, LOG_LEVEL, logging.INFO))
@@ -51,8 +56,18 @@ async def is_group_admin(message):
         not message.chat
         or not is_allowed_group(message.chat.id)
         or message.chat.type not in ("group", "supergroup")
-        or not message.from_user
     ):
+        return False
+
+    # Telegram represents an anonymous group administrator with
+    # sender_chat equal to the group itself. A channel posting into the group
+    # has its own chat ID and must never inherit admin privileges from a
+    # compatibility from_user field.
+    sender_chat = getattr(message, "sender_chat", None)
+    if sender_chat:
+        return sender_chat.id == message.chat.id
+
+    if not message.from_user:
         return False
     try:
         member = await message.bot.get_chat_member(message.chat.id, message.from_user.id)
@@ -74,11 +89,51 @@ def get_moderation_actor_id(message):
     """Return the originating sender-chat ID, or the user's ID, for history."""
     # Telegram may attach a compatibility from_user to channel/anonymous posts.
     # sender_chat is the actual origin and must take precedence when present.
-    if message.sender_chat:
-        return message.sender_chat.id
-    if message.from_user:
-        return message.from_user.id
+    sender_chat = getattr(message, "sender_chat", None)
+    if sender_chat:
+        return sender_chat.id
+    from_user = getattr(message, "from_user", None)
+    if from_user:
+        return from_user.id
     return None
+
+_moderation_target_locks = {}
+
+
+def serialize_target_moderation(handler):
+    """Serialize mute/unmute/ban/unban for the same group member in this process.
+
+    Telegram moderation calls are external side effects. Without per-target
+    serialization, overlapping mute/unmute or ban/unban updates can complete
+    out of order and leave Telegram state inconsistent with our stored snapshot.
+    The reference count lets unused locks be removed without racing waiters.
+    """
+    @functools.wraps(handler)
+    async def wrapped(message, *args, **kwargs):
+        chat = getattr(message, "chat", None)
+        reply = getattr(message, "reply_to_message", None)
+        target = getattr(reply, "from_user", None) if reply else None
+        chat_id = getattr(chat, "id", None)
+        user_id = getattr(target, "id", None)
+        if chat_id is None or user_id is None:
+            return await handler(message, *args, **kwargs)
+
+        key = (chat_id, user_id)
+        entry = _moderation_target_locks.get(key)
+        if entry is None:
+            entry = {"lock": asyncio.Lock(), "users": 0}
+            _moderation_target_locks[key] = entry
+        entry["users"] += 1
+        try:
+            async with entry["lock"]:
+                return await handler(message, *args, **kwargs)
+        finally:
+            entry["users"] -= 1
+            if entry["users"] == 0 and _moderation_target_locks.get(key) is entry:
+                _moderation_target_locks.pop(key, None)
+
+    return wrapped
+
 
 def get_media_fingerprint(message):
     """Return a stable identity for media without a caption."""
@@ -101,6 +156,90 @@ def get_normalized_command(message):
     """Return a command name without its slash or optional bot username."""
     command = message.get_command() or ""
     return command.split("@", 1)[0].lstrip("/").lower()
+
+
+def _truncate_utf16_text(value, max_units):
+    """Normalize untrusted text and truncate it within Telegram UTF-16 units."""
+    normalized = " ".join(str(value or "").split())
+    total_units = sum(2 if ord(character) > 0xFFFF else 1 for character in normalized)
+    if total_units <= max_units:
+        return normalized
+
+    units = 0
+    kept = []
+    for character in normalized:
+        character_units = 2 if ord(character) > 0xFFFF else 1
+        if units + character_units > max_units - 1:
+            break
+        kept.append(character)
+        units += character_units
+    return "".join(kept) + "…"
+
+
+def format_blocked_words(words, max_utf16_units=3500):
+    """Format the group's blocked-word list within Telegram's message limit."""
+    header = "کلمات ممنوعه:"
+    lines = [header]
+    used_units = len(header.encode("utf-16-le")) // 2
+    notice = "… ادامه فهرست در این پیام نمایش داده نشد."
+    notice_units = len(notice.encode("utf-16-le")) // 2
+    content_limit = max_utf16_units - notice_units - 1
+    for word in words:
+        value = _truncate_utf16_text(word, 60)
+        line_units = len(value.encode("utf-16-le")) // 2
+        if used_units + 1 + line_units > content_limit:
+            if used_units + 1 + notice_units <= max_utf16_units:
+                lines.append(notice)
+            break
+        lines.append(value)
+        used_units += 1 + line_units
+    return "\n".join(lines)
+
+
+def format_warning_history(total, history, max_utf16_units=3500):
+    """Format recent warning history within Telegram's message-size ceiling."""
+    header = "تعداد کل اخطارها: {}".format(total)
+    lines = [header]
+    used_units = len(header.encode("utf-16-le")) // 2
+    notice = "… ادامه سوابق در این پیام نمایش داده نشد."
+    notice_units = len(notice.encode("utf-16-le")) // 2
+    content_limit = max_utf16_units - notice_units - 1
+    for index, item in enumerate(history, 1):
+        reason = _truncate_utf16_text(item.get("reason") or "بدون توضیح", 180)
+        created_at = _truncate_utf16_text(item.get("created_at", ""), 40)
+        line = "{}. {} | {}".format(index, reason, created_at)
+        line_units = len(line.encode("utf-16-le")) // 2
+        if used_units + 1 + line_units > content_limit:
+            if used_units + 1 + notice_units <= max_utf16_units:
+                lines.append(notice)
+            break
+        lines.append(line)
+        used_units += 1 + line_units
+    return "\n".join(lines)
+
+
+def format_moderation_log(entries, max_utf16_units=3500):
+    """Format a bounded moderation log without oversized Telegram replies."""
+    header = "آخرین رویدادهای مدیریتی:"
+    lines = [header]
+    used_units = len(header.encode("utf-16-le")) // 2
+    for index, entry in enumerate(entries, 1):
+        action = _truncate_utf16_text(entry.get("action", ""), 80)
+        timestamp = _truncate_utf16_text(entry.get("created_at", ""), 40)
+        detail = _truncate_utf16_text(entry.get("details", ""), 160)
+        line = "{}. {} | {}".format(index, action, timestamp)
+        if detail:
+            line += " | " + detail
+        line_units = len(line.encode("utf-16-le")) // 2
+        if used_units + 1 + line_units > max_utf16_units:
+            notice = "… ادامه گزارش در پیام بعدی نمایش داده نشد."
+            notice_units = len(notice.encode("utf-16-le")) // 2
+            if used_units + 1 + notice_units <= max_utf16_units:
+                lines.append(notice)
+            break
+        lines.append(line)
+        used_units += 1 + line_units
+    return "\n".join(lines)
 
 
 
@@ -134,6 +273,50 @@ def is_banned_group_member(member):
     return member.status == "kicked"
 
 
+async def verify_ban_state(bot, chat_id, user_id, expected_banned):
+    """Best-effort authoritative read after an ambiguous ban/unban API result.
+
+    Returns True/False when Telegram's member lookup succeeds, otherwise None.
+    """
+    try:
+        member = await bot.get_chat_member(chat_id, user_id)
+    except TelegramAPIError as exc:
+        logger.warning(
+            "Could not verify ban state in chat %s for user %s: %s",
+            chat_id, user_id, exc,
+        )
+        return None
+    return is_banned_group_member(member) is expected_banned
+
+
+async def verify_unmute_state(bot, chat_id, user_id, expected_permissions):
+    """Verify an ambiguous unmute against Telegram's current member state.
+
+    Returns True when the member is unrestricted or the exact saved permission
+    snapshot is present, False when Telegram reports a different state, and
+    None when the authoritative lookup itself is unavailable/incomplete.
+    """
+    try:
+        member = await bot.get_chat_member(chat_id, user_id)
+    except TelegramAPIError as exc:
+        logger.warning(
+            "Could not verify unmute state in chat %s for user %s: %s",
+            chat_id, user_id, exc,
+        )
+        return None
+
+    status = getattr(member, "status", None)
+    if status == "member":
+        return True
+    if status != "restricted" or not bool(getattr(member, "is_member", False)):
+        return False
+
+    actual = {key: getattr(member, key, None) for key in expected_permissions}
+    if any(type(value) is not bool for value in actual.values()):
+        return None
+    return actual == expected_permissions
+
+
 def is_active_group_member(member):
     """Return whether a Telegram chat-member record represents a present member."""
     if member.status == "member":
@@ -146,24 +329,26 @@ def is_active_group_member(member):
 async def is_sender_admin(message):
     # Anonymous administrators and messages sent on behalf of a chat/channel
     # must not be treated as ordinary members by moderation filters.
-    if message.sender_chat:
+    sender_chat = getattr(message, "sender_chat", None)
+    if sender_chat:
         # Anonymous group administrators send on behalf of the group itself.
         # A different sender_chat may be a channel posting into the group and
         # must not automatically bypass moderation filters.
-        return message.sender_chat.id == message.chat.id
-    if not message.from_user:
+        return sender_chat.id == message.chat.id
+    if not getattr(message, "from_user", None):
         return False
     try:
-        member = await message.bot.get_chat_member(message.chat.id, message.from_user.id)
+        member = await message.bot.get_chat_member(message.chat.id, get_moderation_actor_id(message))
         return member.status in ("creator", "administrator")
     except TelegramAPIError as exc:
-        # Fail safely: a temporary Telegram API error must not cause an
-        # administrator's message to be deleted by an automated filter.
+        # None means UNKNOWN, not "administrator". Moderation handlers must
+        # skip destructive actions for unknown identities to avoid deleting
+        # an administrator's message during a Telegram API outage.
         logger.warning(
-            "Could not verify sender role in chat %s; skipping moderation: %s",
+            "Sender role is unknown in chat %s; destructive moderation skipped: %s",
             message.chat.id, exc,
         )
-        return True
+        return None
 
 
 async def safe_delete(message, action, details=""):
@@ -195,6 +380,27 @@ def safe_log_action(chat_id, actor_id, target_user_id, action, details=""):
         logger.exception(
             "Moderation action %s completed but logging failed in chat %s",
             action, chat_id,
+        )
+        return False
+
+
+async def reply_moderation_completion(
+    message, success_text, audit_saved=True, warning_text=None
+):
+    """Report the external action truthfully, including audit/reply failures."""
+    if warning_text:
+        success_text += "\n⚠️ " + warning_text
+    elif not audit_saved:
+        success_text += (
+            "\n⚠️ عملیات انجام شد، اما ثبت گزارش مدیریتی در پایگاه‌داده ناموفق بود."
+        )
+    try:
+        await message.reply(success_text)
+        return True
+    except TelegramAPIError:
+        logger.exception(
+            "Moderation action completed in chat %s but confirmation could not be sent",
+            message.chat.id,
         )
         return False
 
@@ -318,11 +524,15 @@ def build_dispatcher(bot):
             logger.exception("Could not save setting %s for chat %s", key, message.chat.id)
             await message.reply("ذخیره تنظیمات انجام نشد؛ وضعیت قبلی بدون تغییر باقی ماند.")
             return
-        safe_log_action(message.chat.id, message.from_user.id, None, command,
-                   "setting={}".format(value))
-        await message.reply("{} {} شد.".format(
-            key, "روشن" if value == "1" else "خاموش"
-        ))
+        audit_saved = safe_log_action(
+            message.chat.id, get_moderation_actor_id(message), None, command,
+            "setting={}".format(value)
+        )
+        await reply_moderation_completion(
+            message,
+            "{} {} شد.".format(key, "روشن" if value == "1" else "خاموش"),
+            audit_saved,
+        )
 
 
     @dispatcher.message_handler(commands=["guard_permissions"])
@@ -419,13 +629,7 @@ def build_dispatcher(bot):
         if not entries:
             await message.reply("هنوز رویداد مدیریتی در این گروه ثبت نشده است.")
             return
-        lines = ["آخرین رویدادهای مدیریتی:"]
-        for index, entry in enumerate(entries, 1):
-            detail = " | {}".format(entry["details"]) if entry["details"] else ""
-            lines.append("{}. {} | {}{}".format(
-                index, entry["action"], entry["created_at"], detail
-            ))
-        await message.reply("\n".join(lines))
+        await message.reply(format_moderation_log(entries))
 
     @dispatcher.message_handler(commands=["warn"])
     async def warn_user(message: types.Message):
@@ -436,7 +640,7 @@ def build_dispatcher(bot):
             await message.reply("برای اخطار، روی پیام کاربر ریپلای کن و /warn بفرست.")
             return
         target = message.reply_to_message.from_user
-        if is_protected_moderation_target(target, message.from_user.id):
+        if is_protected_moderation_target(target, get_moderation_actor_id(message)):
             await message.reply("برای این کاربر نمی‌توان اخطار ثبت کرد.")
             return
         try:
@@ -451,7 +655,7 @@ def build_dispatcher(bot):
                 "هیچ اخطاری ثبت نشد."
             )
             return
-        if is_protected_moderation_target(target, message.from_user.id, target_member):
+        if is_protected_moderation_target(target, get_moderation_actor_id(message), target_member):
             await message.reply("برای مدیران گروه اخطار ثبت نمی‌شود.")
             return
         if not is_active_group_member(target_member):
@@ -459,7 +663,7 @@ def build_dispatcher(bot):
             return
         reason = (message.get_args() or "بدون توضیح").strip()[:500]
         try:
-            add_warning(message.chat.id, target.id, message.from_user.id, reason)
+            add_warning(message.chat.id, target.id, get_moderation_actor_id(message), reason)
         except sqlite3.Error:
             logger.exception(
                 "Could not save warning in chat %s for user %s",
@@ -476,18 +680,28 @@ def build_dispatcher(bot):
                 "Warning saved but count failed in chat %s for user %s",
                 message.chat.id, target.id,
             )
-            safe_log_action(message.chat.id, message.from_user.id, target.id, "warn", reason)
-            await message.reply(
-                "اخطار ثبت شد، اما شمارش سوابق به‌دلیل خطای پایگاه‌داده ممکن نشد."
+            audit_saved = safe_log_action(
+                message.chat.id, get_moderation_actor_id(message), target.id,
+                "warn", reason
+            )
+            await reply_moderation_completion(
+                message,
+                "اخطار ثبت شد، اما شمارش سوابق به‌دلیل خطای پایگاه‌داده ممکن نشد.",
+                audit_saved,
             )
             return
-        safe_log_action(message.chat.id, message.from_user.id, target.id, "warn", reason)
+        audit_saved = safe_log_action(
+            message.chat.id, get_moderation_actor_id(message), target.id,
+            "warn", reason
+        )
         try:
             limit = int(get_setting(message.chat.id, "warning_limit", "3"))
         except sqlite3.Error:
             logger.exception("Warning saved but warning limit could not be read for chat %s", message.chat.id)
-            await message.reply(
-                "اخطار ثبت شد و تعداد سوابق {} است؛ اما خواندن سقف اخطار به‌دلیل خطای پایگاه‌داده ممکن نشد.".format(total)
+            await reply_moderation_completion(
+                message,
+                "اخطار ثبت شد و تعداد سوابق {} است؛ اما خواندن سقف اخطار به‌دلیل خطای پایگاه‌داده ممکن نشد.".format(total),
+                audit_saved,
             )
             return
         response = "به {} اخطار داده شد. تعداد اخطارها: {}/{}.".format(
@@ -495,7 +709,7 @@ def build_dispatcher(bot):
         )
         if total >= limit:
             response += "\nبه سقف اخطار رسیده است؛ مدیران می‌توانند با بررسی سوابق، درباره محدودسازی تصمیم بگیرند."
-        await message.reply(response)
+        await reply_moderation_completion(message, response, audit_saved)
 
     @dispatcher.message_handler(commands=["warnlimit"])
     async def set_warning_limit(message: types.Message):
@@ -521,9 +735,14 @@ def build_dispatcher(bot):
             logger.exception("Could not save warning limit for chat %s", message.chat.id)
             await message.reply("ذخیره سقف اخطار انجام نشد؛ مقدار قبلی حفظ شد.")
             return
-        safe_log_action(message.chat.id, message.from_user.id, None,
-                   "set_warning_limit", str(limit))
-        await message.reply("سقف اخطار این گروه روی {} تنظیم شد.".format(limit))
+        audit_saved = safe_log_action(
+            message.chat.id, get_moderation_actor_id(message), None,
+            "set_warning_limit", str(limit)
+        )
+        await reply_moderation_completion(
+            message, "سقف اخطار این گروه روی {} تنظیم شد.".format(limit),
+            audit_saved,
+        )
 
     @dispatcher.message_handler(commands=["warns", "clearwarns"])
     async def warning_management(message: types.Message):
@@ -548,9 +767,14 @@ def build_dispatcher(bot):
                 )
                 await message.reply("پاک‌کردن سوابق اخطار به‌دلیل خطای پایگاه‌داده انجام نشد.")
                 return
-            safe_log_action(message.chat.id, message.from_user.id, target.id,
-                       "clear_warnings", "removed={}".format(removed))
-            await message.reply("تعداد {} اخطار از سوابق کاربر پاک شد.".format(removed))
+            audit_saved = safe_log_action(
+                message.chat.id, get_moderation_actor_id(message), target.id,
+                "clear_warnings", "removed={}".format(removed)
+            )
+            await reply_moderation_completion(
+                message, "تعداد {} اخطار از سوابق کاربر پاک شد.".format(removed),
+                audit_saved,
+            )
             return
         try:
             total = count_warnings(message.chat.id, target.id)
@@ -565,24 +789,21 @@ def build_dispatcher(bot):
         if not history:
             await message.reply("این کاربر در این گروه اخطاری ندارد.")
             return
-        lines = ["تعداد کل اخطارها: {}".format(total)]
-        for index, item in enumerate(history, 1):
-            lines.append("{}. {} | {}".format(
-                index, item["reason"] or "بدون توضیح", item["created_at"]
-            ))
-        await message.reply("\n".join(lines))
+        await message.reply(format_warning_history(total, history))
 
 
     @dispatcher.message_handler(commands=["mute"])
+    @serialize_target_moderation
     async def mute_user(message: types.Message):
         if not await require_admin(message):
             return
-        if (not message.reply_to_message or message.reply_to_message.sender_chat
-                or not message.reply_to_message.from_user):
+        reply = message.reply_to_message
+        if (not reply or getattr(reply, "sender_chat", None)
+                or not getattr(reply, "from_user", None)):
             await message.reply("برای سکوت، روی پیام عضو ریپلای کن و مثلاً /mute 10m بفرست.")
             return
-        target = message.reply_to_message.from_user
-        if is_protected_moderation_target(target, message.from_user.id):
+        target = reply.from_user
+        if is_protected_moderation_target(target, get_moderation_actor_id(message)):
             await message.reply("نمی‌توان این کاربر را بی‌صدا کرد.")
             return
         duration_text = (message.get_args() or "").strip()
@@ -590,21 +811,42 @@ def build_dispatcher(bot):
         if seconds is None:
             await message.reply("مدت نامعتبر است. نمونه: /mute 10m یا /mute 1h30m (از ۱ دقیقه تا ۳۰ روز).")
             return
+        snapshot_saved = False
+        restriction_request_attempted = False
+        restriction_applied = False
         try:
             target_member = await message.bot.get_chat_member(message.chat.id, target.id)
-            if is_protected_moderation_target(target, message.from_user.id, target_member):
+            if is_protected_moderation_target(target, get_moderation_actor_id(message), target_member):
                 await message.reply("امکان بی‌صدا کردن مدیران گروه وجود ندارد.")
                 return
-            if not is_active_group_member(target_member):
-                await message.reply("این کاربر در حال حاضر عضو فعال گروه نیست.")
+            if getattr(target_member, "status", None) != "member":
+                await message.reply(
+                    "این کاربر از قبل محدودیت یا وضعیت عضویت ویژه دارد؛ "
+                    "برای حفظ دسترسی‌های اختصاصی او، سکوت جدید انجام نشد."
+                )
                 return
+            # Save the group's effective defaults before applying the mute.
+            # Unmute must restore this exact snapshot, not newer defaults that
+            # might accidentally grant extra rights or erase custom restrictions.
+            chat = await message.bot.get_chat(message.chat.id)
+            original_permissions = build_unmute_permissions(chat.permissions)
+            if original_permissions is None:
+                await message.reply(
+                    "مجوزهای فعلی گروه کامل دریافت نشد؛ برای جلوگیری از تغییر ناخواسته دسترسی‌ها، سکوت انجام نشد."
+                )
+                return
+            # A group can already contain the bot when the process is deployed,
+            # without a fresh my_chat_member update. Ensure the parent row exists
+            # before saving the FK-protected permission snapshot.
+            ensure_group(message.chat.id, message.chat.title)
+            save_mute_permissions(message.chat.id, target.id, original_permissions)
+            snapshot_saved = True
             until = datetime.utcnow() + timedelta(seconds=seconds)
+            restriction_request_attempted = True
             await message.bot.restrict_chat_member(
                 message.chat.id, target.id,
                 permissions=types.ChatPermissions(
                     can_send_messages=False,
-                    # aiogram 2.25.1 exposes the legacy media permission field.
-                    # Keep this constructor compatible with the pinned dependency.
                     can_send_media_messages=False,
                     can_send_polls=False,
                     can_send_other_messages=False,
@@ -612,54 +854,200 @@ def build_dispatcher(bot):
                 ),
                 until_date=until,
             )
-            safe_log_action(message.chat.id, message.from_user.id, target.id,
-                       "mute", "duration_seconds={}".format(seconds))
-            await message.reply("{} به مدت {} بی‌صدا شد.".format(target.full_name, duration_text))
-        except (BadRequest, TelegramAPIError) as exc:
-            logger.info("Mute failed in chat %s for user %s: %s", message.chat.id, target.id, exc)
-            await message.reply("عملیات سکوت انجام نشد. دسترسی Restrict members ربات و وضعیت عضو را بررسی کن.")
+            restriction_applied = True
+            audit_saved = safe_log_action(
+                message.chat.id, get_moderation_actor_id(message), target.id,
+                "mute", "duration_seconds={}".format(seconds)
+            )
+            await reply_moderation_completion(
+                message,
+                "{} به مدت {} بی‌صدا شد.".format(target.full_name, duration_text),
+                audit_saved,
+            )
+        except sqlite3.Error:
+            # Never discard a snapshot after Telegram has confirmed the mute.
+            # It is the only safe source for restoring the member's prior rights.
+            if snapshot_saved and not restriction_applied:
+                try:
+                    delete_mute_permissions(message.chat.id, target.id)
+                except sqlite3.Error:
+                    logger.exception("Could not roll back mute snapshot for chat %s user %s", message.chat.id, target.id)
+            logger.exception("Could not save mute permission snapshot in chat %s", message.chat.id)
+            await message.reply("ثبت امن وضعیت دسترسی کاربر انجام نشد؛ سکوت اعمال نشد.")
+        except BadRequest as exc:
+            # A Telegram BadRequest is a definitive rejection of the API call.
+            if snapshot_saved and not restriction_applied:
+                try:
+                    delete_mute_permissions(message.chat.id, target.id)
+                except sqlite3.Error:
+                    logger.exception("Could not remove rejected mute snapshot for chat %s user %s", message.chat.id, target.id)
+            if restriction_request_attempted:
+                logger.info("Mute request rejected in chat %s for user %s: %s", message.chat.id, target.id, exc)
+                await message.reply("درخواست سکوت از طرف تلگرام رد شد. دسترسی Restrict members ربات و وضعیت عضو را بررسی کن.")
+            else:
+                logger.warning("Mute precondition lookup failed in chat %s for user %s: %s", message.chat.id, target.id, exc)
+                await message.reply("بررسی اولیه وضعیت عضو یا مجوزهای گروه از تلگرام ناموفق بود؛ هیچ درخواست سکوتی ارسال نشد.")
+        except TelegramAPIError as exc:
+            if not restriction_request_attempted:
+                # A failure while reading the member/group is not an ambiguous
+                # moderation result: no restriction request has been sent.
+                logger.warning("Could not verify mute preconditions in chat %s for user %s: %s", message.chat.id, target.id, exc)
+                await message.reply("بررسی اولیه وضعیت عضو یا مجوزهای گروه ناموفق بود؛ هیچ درخواست سکوتی ارسال نشد. بعداً دوباره تلاش کن.")
+                return
+            # Network/server errors can be ambiguous after the restriction
+            # request was sent. Keep the snapshot for a safe possible rollback.
+            logger.warning("Mute outcome may be unknown in chat %s for user %s; keeping permission snapshot: %s", message.chat.id, target.id, exc)
+            await message.reply(
+                "پاسخ درخواست سکوت قطعی نبود؛ سابقه دسترسی قبلی حفظ شده است. وضعیت عضو را بررسی کن و فقط اگر سکوت اعمال شده بود، /unmute را اجرا کن."
+            )
 
     @dispatcher.message_handler(commands=["unmute"])
+    @serialize_target_moderation
     async def unmute_user(message: types.Message):
         if not await require_admin(message):
             return
-        if (not message.reply_to_message or message.reply_to_message.sender_chat
-                or not message.reply_to_message.from_user):
+        reply = message.reply_to_message
+        if (not reply or getattr(reply, "sender_chat", None)
+                or not getattr(reply, "from_user", None)):
             await message.reply("برای رفع سکوت، روی پیام عضو ریپلای کن و /unmute بفرست.")
             return
-        target = message.reply_to_message.from_user
-        if is_protected_moderation_target(target, message.from_user.id):
+        target = reply.from_user
+        if is_protected_moderation_target(target, get_moderation_actor_id(message)):
             await message.reply("برای این کاربر نمی‌توان رفع سکوت انجام داد.")
             return
+        permissions_restored = False
+        unmute_request_attempted = False
+        restored_permissions = None
         try:
             target_member = await message.bot.get_chat_member(message.chat.id, target.id)
-            if is_protected_moderation_target(target, message.from_user.id, target_member):
+            if is_protected_moderation_target(target, get_moderation_actor_id(message), target_member):
                 await message.reply("این کاربر مدیر گروه است و محدودیت سکوت ندارد.")
                 return
-            if not is_active_group_member(target_member):
-                await message.reply("این کاربر عضو فعال گروه نیست؛ رفع سکوت انجام نشد.")
+            if getattr(target_member, "status", None) == "member":
+                # Telegram may expire a mute automatically. A leftover snapshot
+                # must never be applied to a member who is no longer restricted,
+                # because group defaults may have changed since that old mute.
+                try:
+                    stale_snapshot_removed = delete_mute_permissions(
+                        message.chat.id, target.id
+                    )
+                except sqlite3.Error:
+                    logger.exception(
+                        "Could not clean expired mute snapshot in chat %s for user %s",
+                        message.chat.id, target.id,
+                    )
+                    await message.reply(
+                        "این کاربر در حال حاضر محدودیت سکوت ندارد؛ "
+                        "اما پاک‌سازی سابقه قدیمی در پایگاه‌داده ناموفق بود."
+                    )
+                    return
+                if stale_snapshot_removed:
+                    audit_saved = safe_log_action(
+                        message.chat.id, get_moderation_actor_id(message), target.id,
+                        "mute_snapshot_expired_cleanup", "member_no_longer_restricted"
+                    )
+                    await reply_moderation_completion(
+                        message,
+                        "این کاربر دیگر محدودیت سکوت ندارد؛ سابقه سکوت قبلی پاک شد و دسترسی‌هایش تغییر نکرد.",
+                        audit_saved,
+                    )
+                else:
+                    await message.reply("این کاربر در حال حاضر محدودیت سکوت ندارد.")
                 return
-            chat = await message.bot.get_chat(message.chat.id)
-            restored_permissions = build_unmute_permissions(chat.permissions)
+            if not (
+                getattr(target_member, "status", None) == "restricted"
+                and bool(getattr(target_member, "is_member", False))
+            ):
+                await message.reply("این کاربر عضو فعالِ دارای محدودیت گروه نیست؛ رفع سکوت انجام نشد.")
+                return
+            restored_permissions = get_mute_permissions(message.chat.id, target.id)
             if restored_permissions is None:
                 await message.reply(
-                    "تلگرام مجوزهای پیش‌فرض گروه را برنگرداند؛ "
-                    "برای جلوگیری از دادن دسترسی اضافه، رفع سکوت انجام نشد."
+                    "برای این کاربر سابقه امنِ پیش از سکوت ثبت نشده است؛ "
+                    "برای جلوگیری از حذف محدودیت‌های دیگر، رفع سکوت خودکار انجام نشد."
                 )
                 return
+            try:
+                permissions = types.ChatPermissions(**restored_permissions)
+            except (TypeError, ValueError):
+                await message.reply("اطلاعات دسترسی ذخیره‌شده معتبر نیست؛ رفع سکوت انجام نشد.")
+                return
+            unmute_request_attempted = True
             await message.bot.restrict_chat_member(
-                message.chat.id, target.id,
-                permissions=types.ChatPermissions(**restored_permissions),
+                message.chat.id, target.id, permissions=permissions,
             )
-            safe_log_action(message.chat.id, message.from_user.id, target.id,
-                       "unmute", "restrictions_cleared")
-            await message.reply("محدودیت سکوت {} برداشته شد.".format(target.full_name))
-        except (BadRequest, TelegramAPIError) as exc:
-            logger.info("Unmute failed in chat %s for user %s: %s", message.chat.id, target.id, exc)
-            await message.reply("رفع سکوت انجام نشد. دسترسی Restrict members ربات و وضعیت عضو را بررسی کن.")
+            permissions_restored = True
+            delete_mute_permissions(message.chat.id, target.id)
+            audit_saved = safe_log_action(
+                message.chat.id, get_moderation_actor_id(message), target.id,
+                "unmute", "restored_pre_mute_permissions"
+            )
+            await reply_moderation_completion(
+                message,
+                "محدودیت سکوت {} برداشته شد و دسترسی‌های قبلی او بازگردانده شد.".format(target.full_name),
+                audit_saved,
+            )
+        except sqlite3.Error:
+            logger.exception("Could not read or clear mute snapshot in chat %s for user %s", message.chat.id, target.id)
+            if permissions_restored:
+                await reply_moderation_completion(
+                    message,
+                    "دسترسی‌های قبلی کاربر بازگردانده شد.",
+                    warning_text="پاک‌سازی سابقه ذخیره‌شده در پایگاه‌داده ناموفق بود. دسترسی‌ها بازگردانده شده‌اند؛ دستور /unmute را بعداً دوباره اجرا کن تا سابقه پاک شود.",
+                )
+            else:
+                await message.reply("بازیابی امن دسترسی‌ها به‌دلیل خطای پایگاه‌داده انجام نشد.")
+        except BadRequest as exc:
+            logger.info("Unmute request rejected in chat %s for user %s: %s", message.chat.id, target.id, exc)
+            if permissions_restored:
+                logger.warning("Unmute succeeded in chat %s for user %s but a follow-up Telegram request failed", message.chat.id, target.id)
+                return
+            await message.reply("تلگرام درخواست رفع سکوت را رد کرد؛ دسترسی Restrict members ربات و وضعیت عضو را بررسی کن.")
+        except TelegramAPIError as exc:
+            if permissions_restored:
+                logger.warning("Unmute succeeded in chat %s for user %s but confirmation handling failed: %s", message.chat.id, target.id, exc)
+                return
+            if not unmute_request_attempted:
+                logger.warning("Could not verify unmute preconditions in chat %s for user %s: %s", message.chat.id, target.id, exc)
+                await message.reply("بررسی اولیه وضعیت عضو ناموفق بود؛ هیچ درخواست رفع سکوتی ارسال نشد. بعداً دوباره تلاش کن.")
+                return
+            # A timeout may happen after Telegram applied the restored
+            # permissions. Verify the actual member state before reporting.
+            confirmed = await verify_unmute_state(
+                message.bot, message.chat.id, target.id, restored_permissions
+            )
+            if confirmed is True:
+                try:
+                    delete_mute_permissions(message.chat.id, target.id)
+                except sqlite3.Error:
+                    logger.exception(
+                        "Unmute was confirmed but snapshot cleanup failed in chat %s for user %s",
+                        message.chat.id, target.id,
+                    )
+                    await reply_moderation_completion(
+                        message,
+                        "رفع سکوت و بازگردانی دسترسی‌های قبلی تأیید شد.",
+                        warning_text="پاک‌سازی سابقه ذخیره‌شده ناموفق بود؛ دستور /unmute را بعداً دوباره اجرا کن.",
+                    )
+                    return
+                audit_saved = safe_log_action(
+                    message.chat.id, get_moderation_actor_id(message), target.id,
+                    "unmute", "restored_pre_mute_permissions; confirmed_after_ambiguous_response"
+                )
+                await reply_moderation_completion(
+                    message,
+                    "پاسخ اولیه تلگرام قطعی نبود، اما بازگردانی دسترسی‌های قبلی با بررسی مجدد تأیید شد.",
+                    audit_saved,
+                )
+            elif confirmed is False:
+                await message.reply("بررسی مجدد نشان می‌دهد دسترسی‌های قبلی هنوز کامل بازنگشته‌اند؛ سابقه امن حفظ شد و رفع سکوت کامل نشده است.")
+            else:
+                logger.warning("Unmute outcome remains unknown in chat %s for user %s: %s", message.chat.id, target.id, exc)
+                await message.reply("نتیجه رفع سکوت نامشخص است؛ سابقه دسترسی قبلی حفظ شده است. وضعیت عضو را در تلگرام بررسی کن و فعلاً دستور را پشت‌سرهم تکرار نکن.")
 
 
     @dispatcher.message_handler(commands=["ban"])
+    @serialize_target_moderation
     async def ban_user(message: types.Message):
         if not await require_admin(message):
             return
@@ -668,12 +1056,14 @@ def build_dispatcher(bot):
             await message.reply("برای مسدودسازی، روی پیام عضو ریپلای کن و /ban بفرست.")
             return
         target = message.reply_to_message.from_user
-        if is_protected_moderation_target(target, message.from_user.id):
+        if is_protected_moderation_target(target, get_moderation_actor_id(message)):
             await message.reply("نمی‌توان این کاربر را مسدود کرد.")
             return
+        ban_request_attempted = False
+        ban_applied = False
         try:
             target_member = await message.bot.get_chat_member(message.chat.id, target.id)
-            if is_protected_moderation_target(target, message.from_user.id, target_member):
+            if is_protected_moderation_target(target, get_moderation_actor_id(message), target_member):
                 await message.reply("امکان مسدودسازی مدیران گروه وجود ندارد.")
                 return
             if target_member.status == "kicked":
@@ -682,17 +1072,57 @@ def build_dispatcher(bot):
             if not is_active_group_member(target_member):
                 await message.reply("این کاربر در حال حاضر عضو فعال گروه نیست؛ مسدودسازی انجام نشد.")
                 return
+            ban_request_attempted = True
             await message.bot.ban_chat_member(
                 message.chat.id, target.id, revoke_messages=False
             )
-            safe_log_action(message.chat.id, message.from_user.id, target.id,
-                       "ban", "permanent")
-            await message.reply("{} از گروه مسدود شد.".format(target.full_name))
-        except (BadRequest, TelegramAPIError) as exc:
-            logger.info("Ban failed in chat %s for user %s: %s", message.chat.id, target.id, exc)
-            await message.reply("مسدودسازی انجام نشد. دسترسی Restrict members ربات و وضعیت عضو را بررسی کن.")
+            ban_applied = True
+            audit_saved = safe_log_action(
+                message.chat.id, get_moderation_actor_id(message), target.id,
+                "ban", "permanent"
+            )
+            await reply_moderation_completion(
+                message, "{} از گروه مسدود شد.".format(target.full_name), audit_saved
+            )
+        except BadRequest as exc:
+            if ban_applied:
+                logger.warning("Ban succeeded in chat %s for user %s but confirmation failed: %s", message.chat.id, target.id, exc)
+                return
+            logger.info("Ban precondition/API request failed in chat %s for user %s: %s", message.chat.id, target.id, exc)
+            if ban_request_attempted:
+                await message.reply("تلگرام درخواست مسدودسازی را رد کرد؛ وضعیت عضو و دسترسی Restrict members را بررسی کن.")
+            else:
+                await message.reply("وضعیت عضویت کاربر از تلگرام دریافت نشد؛ هیچ درخواست مسدودسازی ارسال نشد.")
+        except TelegramAPIError as exc:
+            if ban_applied:
+                logger.warning("Ban succeeded in chat %s for user %s but confirmation failed: %s", message.chat.id, target.id, exc)
+                return
+            if not ban_request_attempted:
+                logger.warning("Could not verify ban preconditions in chat %s for user %s: %s", message.chat.id, target.id, exc)
+                await message.reply("بررسی اولیه وضعیت کاربر ناموفق بود؛ هیچ درخواست مسدودسازی ارسال نشد. بعداً دوباره تلاش کن.")
+                return
+            # A timeout/server error may arrive after Telegram applied the ban.
+            confirmed = await verify_ban_state(
+                message.bot, message.chat.id, target.id, expected_banned=True
+            )
+            if confirmed is True:
+                audit_saved = safe_log_action(
+                    message.chat.id, get_moderation_actor_id(message), target.id,
+                    "ban", "permanent; confirmed_after_ambiguous_response",
+                )
+                await reply_moderation_completion(
+                    message,
+                    "پاسخ اولیه تلگرام قطع شد، اما مسدود بودن کاربر با بررسی مجدد تأیید شد.",
+                    audit_saved,
+                )
+            elif confirmed is False:
+                await message.reply("پس از خطای تلگرام، بررسی مجدد نشان داد کاربر مسدود نشده است؛ عملیات را دوباره بررسی کن.")
+            else:
+                logger.warning("Ban outcome remains unknown in chat %s for user %s: %s", message.chat.id, target.id, exc)
+                await message.reply("نتیجه مسدودسازی نامشخص است؛ وضعیت کاربر را در تلگرام دستی بررسی کن و فعلاً دستور را پشت‌سرهم تکرار نکن.")
 
     @dispatcher.message_handler(commands=["unban"])
+    @serialize_target_moderation
     async def unban_user(message: types.Message):
         if not await require_admin(message):
             return
@@ -701,26 +1131,70 @@ def build_dispatcher(bot):
             await message.reply("برای رفع مسدودی، روی پیام قبلی کاربر ریپلای کن و /unban بفرست.")
             return
         target = message.reply_to_message.from_user
-        if is_protected_moderation_target(target, message.from_user.id):
+        if is_protected_moderation_target(target, get_moderation_actor_id(message)):
             await message.reply("برای این کاربر نمی‌توان رفع مسدودی انجام داد.")
             return
+        unban_request_attempted = False
+        unban_applied = False
         try:
             target_member = await message.bot.get_chat_member(message.chat.id, target.id)
-            if is_protected_moderation_target(target, message.from_user.id, target_member):
+            if is_protected_moderation_target(target, get_moderation_actor_id(message), target_member):
                 await message.reply("این کاربر مدیر گروه است و مسدود نیست.")
                 return
             if not is_banned_group_member(target_member):
                 await message.reply("این کاربر در حال حاضر مسدود نیست؛ عملیات رفع مسدودی انجام نشد.")
                 return
+            unban_request_attempted = True
             await message.bot.unban_chat_member(
                 message.chat.id, target.id, only_if_banned=True
             )
-            safe_log_action(message.chat.id, message.from_user.id, target.id,
-                       "unban", "only_if_banned")
-            await message.reply("مسدودی {} برداشته شد؛ کاربر می‌تواند دوباره با لینک دعوت وارد شود.".format(target.full_name))
-        except (BadRequest, TelegramAPIError) as exc:
-            logger.info("Unban failed in chat %s for user %s: %s", message.chat.id, target.id, exc)
-            await message.reply("رفع مسدودی انجام نشد. دسترسی Restrict members ربات و وضعیت عضو را بررسی کن.")
+            unban_applied = True
+            audit_saved = safe_log_action(
+                message.chat.id, get_moderation_actor_id(message), target.id,
+                "unban", "only_if_banned"
+            )
+            await reply_moderation_completion(
+                message,
+                "مسدودی {} برداشته شد؛ کاربر می‌تواند دوباره با لینک دعوت وارد شود.".format(target.full_name),
+                audit_saved,
+            )
+        except BadRequest as exc:
+            if unban_applied:
+                logger.warning("Unban succeeded in chat %s for user %s but confirmation failed: %s", message.chat.id, target.id, exc)
+                return
+            logger.info("Unban precondition/API request failed in chat %s for user %s: %s", message.chat.id, target.id, exc)
+            if unban_request_attempted:
+                await message.reply("تلگرام درخواست رفع مسدودی را رد کرد؛ وضعیت عضو و دسترسی Restrict members را بررسی کن.")
+            else:
+                await message.reply("وضعیت عضویت کاربر از تلگرام دریافت نشد؛ هیچ درخواست رفع مسدودی ارسال نشد.")
+        except TelegramAPIError as exc:
+            if unban_applied:
+                logger.warning("Unban succeeded in chat %s for user %s but confirmation failed: %s", message.chat.id, target.id, exc)
+                return
+            if not unban_request_attempted:
+                logger.warning("Could not verify unban preconditions in chat %s for user %s: %s", message.chat.id, target.id, exc)
+                await message.reply("بررسی اولیه وضعیت کاربر ناموفق بود؛ هیچ درخواست رفع مسدودی ارسال نشد. بعداً دوباره تلاش کن.")
+                return
+            # Confirm the postcondition instead of assuming a failed response
+            # means Telegram left the ban in place.
+            confirmed = await verify_ban_state(
+                message.bot, message.chat.id, target.id, expected_banned=False
+            )
+            if confirmed is True:
+                audit_saved = safe_log_action(
+                    message.chat.id, get_moderation_actor_id(message), target.id,
+                    "unban", "only_if_banned; confirmed_after_ambiguous_response",
+                )
+                await reply_moderation_completion(
+                    message,
+                    "پاسخ اولیه تلگرام قطع شد، اما رفع مسدودی با بررسی مجدد تأیید شد.",
+                    audit_saved,
+                )
+            elif confirmed is False:
+                await message.reply("بررسی مجدد نشان می‌دهد کاربر هنوز مسدود است؛ رفع مسدودی کامل نشده است.")
+            else:
+                logger.warning("Unban outcome remains unknown in chat %s for user %s: %s", message.chat.id, target.id, exc)
+                await message.reply("نتیجه رفع مسدودی نامشخص است؛ وضعیت کاربر را در تلگرام دستی بررسی کن و فعلاً دستور را پشت‌سرهم تکرار نکن.")
 
 
     @dispatcher.message_handler(commands=["addword", "delword", "words"])
@@ -736,7 +1210,7 @@ def build_dispatcher(bot):
         command = get_normalized_command(message)
         if command == "words":
             try:
-                words = list_blocked_words(message.chat.id)
+                words = list_blocked_words(message.chat.id, limit=1000)
             except sqlite3.Error:
                 logger.exception("Could not read blocked words for chat %s", message.chat.id)
                 await message.reply("خواندن فهرست کلمات ممنوعه انجام نشد؛ دوباره تلاش کن.")
@@ -744,7 +1218,7 @@ def build_dispatcher(bot):
             if not words:
                 await message.reply("فهرست کلمات ممنوعه این گروه خالی است.")
             else:
-                await message.reply("کلمات ممنوعه:\n" + "\n".join(words))
+                await message.reply(format_blocked_words(words))
             return
         word = (message.get_args() or "").strip()
         if not word or len(word) > 60:
@@ -752,14 +1226,19 @@ def build_dispatcher(bot):
             return
         if command == "addword":
             try:
-                added = add_blocked_word(message.chat.id, word, message.from_user.id)
+                added = add_blocked_word(message.chat.id, word, get_moderation_actor_id(message))
             except sqlite3.Error:
                 logger.exception("Could not add blocked word for chat %s", message.chat.id)
                 await message.reply("افزودن عبارت انجام نشد؛ پایگاه‌داده خطا داد.")
                 return
             if added:
-                safe_log_action(message.chat.id, message.from_user.id, None, "add_blocked_word", word)
-                await message.reply("این عبارت به فهرست ممنوعه اضافه شد.")
+                audit_saved = safe_log_action(
+                    message.chat.id, get_moderation_actor_id(message), None,
+                    "add_blocked_word", word
+                )
+                await reply_moderation_completion(
+                    message, "این عبارت به فهرست ممنوعه اضافه شد.", audit_saved
+                )
             else:
                 await message.reply("این عبارت قبلاً ثبت شده یا معتبر نیست.")
         else:
@@ -770,8 +1249,13 @@ def build_dispatcher(bot):
                 await message.reply("حذف عبارت انجام نشد؛ پایگاه‌داده خطا داد.")
                 return
             if removed:
-                safe_log_action(message.chat.id, message.from_user.id, None, "remove_blocked_word", word)
-                await message.reply("عبارت از فهرست ممنوعه حذف شد.")
+                audit_saved = safe_log_action(
+                    message.chat.id, get_moderation_actor_id(message), None,
+                    "remove_blocked_word", word
+                )
+                await reply_moderation_completion(
+                    message, "عبارت از فهرست ممنوعه حذف شد.", audit_saved
+                )
             else:
                 await message.reply("این عبارت در فهرست ممنوعه نبود.")
 
@@ -785,7 +1269,7 @@ def build_dispatcher(bot):
             ensure_group(message.chat.id, message.chat.title)
             if get_setting(message.chat.id, "guard_enabled", "1") != "1":
                 return
-            if await is_sender_admin(message):
+            if await is_sender_admin(message) is not False:
                 return
             text_value = message.text or ""
             if get_setting(message.chat.id, "forwardlock_enabled", "0") == "1" and is_forwarded_message(message):
@@ -838,7 +1322,7 @@ def build_dispatcher(bot):
                 return
             # Group administrators are exempt from every moderation filter,
             # including caption checks and the forwarded-message lock.
-            if await is_sender_admin(message):
+            if await is_sender_admin(message) is not False:
                 return
             if forward_lock and is_forwarded_message(message):
                 await safe_delete(message, "delete_forwarded", "forward lock enabled")
@@ -904,8 +1388,8 @@ def build_dispatcher(bot):
 def main():
     if not GUARD_BOT_TOKEN:
         raise SystemExit("GUARD_BOT_TOKEN is missing. Configure it in your local .env file.")
-    if ALLOWED_GROUP_ID is None:
-        raise SystemExit("ALLOWED_GROUP_ID is missing. Set your private group's numeric ID in .env.")
+    if not ALLOWED_GROUP_IDS:
+        raise SystemExit("ALLOWED_GROUP_IDS is missing. Set one or more authorized group IDs in .env.")
     initialize_database()
     bot = Bot(token=GUARD_BOT_TOKEN)
     dispatcher = build_dispatcher(bot)

@@ -1,6 +1,9 @@
 """Tests for the shared MLBB SQLite schema."""
+import os
+import stat
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 from pathlib import Path
 
@@ -42,6 +45,56 @@ class DatabaseTests(unittest.TestCase):
                 "WHERE type = 'table' AND name = 'groups'"
             ).fetchone()["count"]
         self.assertEqual(count, 1)
+
+    def test_concurrent_database_initialization_is_serialized(self):
+        # The three systemd processes can start together against one shared DB.
+        # BEGIN IMMEDIATE plus SQLite's busy timeout must serialize schema setup.
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            futures = [
+                executor.submit(database.initialize_database)
+                for _ in range(4)
+            ]
+            for future in futures:
+                future.result(timeout=20)
+
+        with database.get_connection() as connection:
+            count = connection.execute(
+                "SELECT COUNT(*) AS count FROM sqlite_master "
+                "WHERE type = 'table' AND name = 'groups'"
+            ).fetchone()["count"]
+        self.assertEqual(count, 1)
+
+
+    @unittest.skipUnless(os.name == "posix", "POSIX file permissions are required")
+    def test_database_file_is_created_with_private_permissions(self):
+        database.initialize_database()
+        self.assertEqual(
+            stat.S_IMODE(database.DATABASE_PATH.stat().st_mode), 0o600
+        )
+
+    @unittest.skipUnless(os.name == "posix", "POSIX file permissions are required")
+    def test_existing_database_permissions_are_restricted(self):
+        database.DATABASE_PATH.write_text("", encoding="utf-8")
+        os.chmod(database.DATABASE_PATH, 0o644)
+        with database.get_connection():
+            pass
+        self.assertEqual(
+            stat.S_IMODE(database.DATABASE_PATH.stat().st_mode), 0o600
+        )
+
+    @unittest.skipUnless(
+        os.name == "posix" and hasattr(os, "symlink"),
+        "POSIX symlink support is required",
+    )
+    def test_database_path_rejects_symlinks(self):
+        target = Path(self.temp_dir.name) / "target.sqlite3"
+        target.write_text("", encoding="utf-8")
+        os.chmod(target, 0o644)
+        database.DATABASE_PATH.symlink_to(target)
+        with self.assertRaises(OSError):
+            with database.get_connection():
+                pass
+        self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o644 if os.name == "posix" else 0o666)
 
     def test_connection_is_closed_after_context_exit(self):
         connection = mock.MagicMock()

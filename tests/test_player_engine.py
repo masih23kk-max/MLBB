@@ -2,7 +2,7 @@
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
-from app import group_access
+from app import group_access_common
 from app.player_engine import (
     PlayerEngineUnavailable,
     create_engine,
@@ -34,7 +34,9 @@ class PlayerEngineTests(unittest.IsolatedAsyncioTestCase):
     async def test_play_source_awaits_library_after_validation(self):
         engine = Mock()
         engine.play = AsyncMock(return_value="playing")
-        with patch.object(group_access, "ALLOWED_GROUP_ID", -100123):
+        with patch.object(group_access_common, "ALLOWED_GROUP_ID", -100123), patch.object(
+            group_access_common, "ALLOWED_GROUP_IDS", frozenset()
+        ):
             result = await play_source(
                 engine, -100123, "  https://example.test/audio.mp3  "
             )
@@ -43,10 +45,30 @@ class PlayerEngineTests(unittest.IsolatedAsyncioTestCase):
             -100123, "https://example.test/audio.mp3"
         )
 
+    async def test_play_source_accepts_every_allowlisted_group(self):
+        engine = Mock()
+        engine.play = AsyncMock(return_value="playing")
+        with patch.object(
+            group_access_common, "ALLOWED_GROUP_IDS",
+            frozenset({-100123, -100456})
+        ):
+            first = await play_source(
+                engine, -100123, "https://example.test/a.mp3"
+            )
+            second = await play_source(
+                engine, -100456, "https://example.test/b.mp3"
+            )
+        self.assertEqual((first, second), ("playing", "playing"))
+        self.assertEqual(engine.play.await_count, 2)
+        engine.play.assert_any_await(-100123, "https://example.test/a.mp3")
+        engine.play.assert_any_await(-100456, "https://example.test/b.mp3")
+
     async def test_play_source_rejects_another_group_before_engine_call(self):
         engine = Mock()
         engine.play = AsyncMock()
-        with patch.object(group_access, "ALLOWED_GROUP_ID", -100123):
+        with patch.object(group_access_common, "ALLOWED_GROUP_ID", -100123), patch.object(
+            group_access_common, "ALLOWED_GROUP_IDS", frozenset()
+        ):
             with self.assertRaisesRegex(ValueError, "configured MLBB group"):
                 await play_source(
                     engine, -100999, "https://example.test/audio.mp3"
@@ -54,12 +76,16 @@ class PlayerEngineTests(unittest.IsolatedAsyncioTestCase):
         engine.play.assert_not_awaited()
 
     async def test_play_source_rejects_local_network_urls(self):
-        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001):
-            with self.assertRaisesRegex(ValueError, "private or local"):
+        with patch.object(group_access_common, "ALLOWED_GROUP_ID", -1001), patch.object(
+            group_access_common, "ALLOWED_GROUP_IDS", frozenset()
+        ):
+            with self.assertRaisesRegex(ValueError, "private or reserved"):
                 await play_source(Mock(), -1001, "http://127.0.0.1/private")
 
     async def test_play_source_rejects_invalid_chat_id(self):
-        with patch.object(group_access, "ALLOWED_GROUP_ID", -1001):
+        with patch.object(group_access_common, "ALLOWED_GROUP_ID", -1001), patch.object(
+            group_access_common, "ALLOWED_GROUP_IDS", frozenset()
+        ):
             with self.assertRaisesRegex(ValueError, "chat_id must be an integer"):
                 await play_source(Mock(), "not-an-id", "https://example.test/audio.mp3")
 

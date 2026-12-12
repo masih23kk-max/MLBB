@@ -9,7 +9,7 @@ import sqlite3
 from aiogram import Bot, Dispatcher, executor, types
 from aiogram.utils.exceptions import TelegramAPIError
 
-from app.config import ALLOWED_GROUP_ID, LOG_LEVEL, PLAYER_BOT_TOKEN
+from app.config import ALLOWED_GROUP_IDS, LOG_LEVEL, PLAYER_BOT_TOKEN
 from app.group_access import AllowedGroupMiddleware, is_allowed_group
 from app.database import initialize_database
 from app.guard_storage import ensure_group
@@ -23,8 +23,16 @@ logger = logging.getLogger(__name__)
 async def is_group_admin(message):
     if (not message.chat
             or not is_allowed_group(message.chat.id)
-            or message.chat.type not in ("group", "supergroup")
-            or not message.from_user):
+            or message.chat.type not in ("group", "supergroup")):
+        return False
+
+    # Match GUARD's Telegram identity handling: an anonymous group admin
+    # speaks as the group itself; a channel posting into the group is not an
+    # administrator and must not inherit privileges from a compatibility user.
+    sender_chat = getattr(message, "sender_chat", None)
+    if sender_chat:
+        return sender_chat.id == message.chat.id
+    if not getattr(message, "from_user", None):
         return False
     try:
         member = await message.bot.get_chat_member(
@@ -33,6 +41,32 @@ async def is_group_admin(message):
         return member.status in ("creator", "administrator")
     except TelegramAPIError:
         return False
+
+
+def _truncate_telegram_title(value, max_utf16_units=120):
+    """Normalize and bound an untrusted title by Telegram's UTF-16 text units."""
+    title = " ".join(str(value).split())
+    total_units = sum(2 if ord(character) > 0xFFFF else 1 for character in title)
+    if total_units <= max_utf16_units:
+        return title
+
+    # Reserve one UTF-16 unit for the ellipsis when truncation is required.
+    units = 0
+    kept = []
+    for character in title:
+        character_units = 2 if ord(character) > 0xFFFF else 1
+        if units + character_units > max_utf16_units - 1:
+            break
+        kept.append(character)
+        units += character_units
+    return "".join(kept) + "…"
+
+
+def format_queue_item(index, item):
+    """Format a bounded public queue line without IDs or source URLs."""
+    media_label = "صوت" if item["media_type"] == "audio" else "ویدئو"
+    title = _truncate_telegram_title(item["title"])
+    return "{}. #{} [{}] {}".format(index, item["id"], media_label, title)
 
 
 async def require_group_admin(message):
@@ -77,6 +111,12 @@ def build_dispatcher(bot):
         if message.chat.type not in ("group", "supergroup"):
             await message.reply("افزودن به صف فقط داخل گروه امکان‌پذیر است.")
             return
+        if not getattr(message, "from_user", None) or getattr(message, "sender_chat", None):
+            await message.reply(
+                "برای ثبت درخواست در صف، از حساب شخصی تلگرام پیام بفرست؛ "
+                "درخواست‌های ناشناس یا ارسالی از طرف کانال قابل انتساب نیستند."
+            )
+            return
         args = (message.get_args() or "").strip().split(maxsplit=2)
         if len(args) != 3:
             await message.reply(
@@ -99,7 +139,7 @@ def build_dispatcher(bot):
             await message.reply("ذخیره مورد در صف ممکن نشد؛ خطای پایگاه‌داده.")
             return
         await message.reply(
-            "به صف اضافه شد: {}\nشناسه صف: #{}".format(title.strip(), item_id)
+            "به صف اضافه شد: {}\nشناسه صف: #{}".format(_truncate_telegram_title(title), item_id)
         )
 
     @dispatcher.message_handler(commands=["queue"])
@@ -120,9 +160,7 @@ def build_dispatcher(bot):
             await message.reply("صف این گروه خالی است.")
             return
         lines = [
-            "{}. [{}] {} (درخواست‌دهنده: {})".format(
-                index, item["media_type"], item["title"], item["requested_by"]
-            )
+            format_queue_item(index, item)
             for index, item in enumerate(items, 1)
         ]
         await message.reply("صف پخش این گروه:\n" + "\n".join(lines))
@@ -131,8 +169,13 @@ def build_dispatcher(bot):
     async def remove_from_queue(message: types.Message):
         if not message.chat or not is_allowed_group(message.chat.id):
             return
-        if message.chat.type not in ("group", "supergroup") or not message.from_user:
-            await message.reply("این دستور فقط داخل گروه قابل استفاده است.")
+        if (message.chat.type not in ("group", "supergroup")
+                or not getattr(message, "from_user", None)
+                or getattr(message, "sender_chat", None)):
+            await message.reply(
+                "برای حذف درخواست از صف، از حساب شخصی تلگرام استفاده کن؛ "
+                "هویت فرستنده ناشناس یا کانالی قابل تأیید نیست."
+            )
             return
         raw_id = (message.get_args() or "").strip()
         try:
@@ -156,7 +199,7 @@ def build_dispatcher(bot):
                 "فقط مدیران می‌توانند درخواست دیگران را حذف کنند."
             )
             return
-        await message.reply("درخواست «{}» از صف حذف شد.".format(removed["title"]))
+        await message.reply("درخواست «{}» از صف حذف شد.".format(_truncate_telegram_title(removed["title"])))
 
     @dispatcher.message_handler(commands=["skip"])
     async def skip_queue_item(message: types.Message):
@@ -174,7 +217,7 @@ def build_dispatcher(bot):
         else:
             await message.reply(
                 "مورد جاری به این مورد بعدی تغییر کرد: {}\n"
-                "سرویس پخش زنده در نوبت بعدی همگام‌سازی این تغییر را اعمال می‌کند.".format(item["title"])
+                "سرویس پخش زنده در نوبت بعدی همگام‌سازی این تغییر را اعمال می‌کند.".format(_truncate_telegram_title(item["title"]))
             )
 
     @dispatcher.message_handler(commands=["clearqueue"])
@@ -215,7 +258,7 @@ def build_dispatcher(bot):
             return
         await message.reply(
             "این مورد به‌عنوان مورد جاری ثبت شد: {}\n"
-            "سرویس پخش زنده در صورت فعال بودن، این مورد را اجرا می‌کند.".format(item["title"])
+            "سرویس پخش زنده در صورت فعال بودن، این مورد را اجرا می‌کند.".format(_truncate_telegram_title(item["title"]))
         )
 
     @dispatcher.message_handler(commands=["now"])
@@ -236,7 +279,7 @@ def build_dispatcher(bot):
         else:
             await message.reply(
                 "مورد جاری: {}\nنوع: {}\nوضعیت: {}".format(
-                    state["title"], state["media_type"],
+                    _truncate_telegram_title(state["title"]), state["media_type"],
                     "در حال پخش" if state["status"] == "playing" else "متوقف موقت",
                 )
             )
@@ -307,8 +350,8 @@ def build_dispatcher(bot):
 def main():
     if not PLAYER_BOT_TOKEN:
         raise SystemExit("PLAYER_BOT_TOKEN is missing. Configure it in your local .env file.")
-    if ALLOWED_GROUP_ID is None:
-        raise SystemExit("ALLOWED_GROUP_ID is missing. Set your private group's numeric ID in .env.")
+    if not ALLOWED_GROUP_IDS:
+        raise SystemExit("ALLOWED_GROUP_IDS is missing. Set one or more authorized group IDs in .env.")
     initialize_database()
     bot = Bot(token=PLAYER_BOT_TOKEN)
     dispatcher = build_dispatcher(bot)

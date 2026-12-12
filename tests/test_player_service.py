@@ -34,9 +34,89 @@ class PlayerServiceTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result, ("client", "calls"))
             self.assertTrue(session_path.parent.is_dir())
         client_cls.assert_called_once_with(
-            str(session_path), 12345, "1234567890abcdef1234567890abcdef"
+            str(session_path), 12345, "1234567890abcdef1234567890abcdef",
+            auto_reconnect=True, connection_retries=5, retry_delay=2,
         )
         calls_cls.assert_called_once_with("client")
+
+    async def test_run_service_fails_loudly_after_telethon_disconnects(self):
+        client = Mock()
+        client.start = AsyncMock()
+        client.disconnect = AsyncMock()
+        client.disconnected = asyncio.get_running_loop().create_future()
+        calls = Mock()
+        calls.start = AsyncMock()
+
+        async def keep_waiting():
+            await asyncio.Event().wait()
+
+        service_task = asyncio.create_task(
+            run_service(client, calls, keep_waiting)
+        )
+        await asyncio.sleep(0)
+        client.disconnected.set_result(None)
+        with self.assertRaisesRegex(RuntimeError, "disconnected unexpectedly"):
+            await service_task
+        client.disconnect.assert_awaited_once_with()
+
+    async def test_connection_monitor_reconciles_after_transient_reconnect(self):
+        client = Mock()
+        connection_states = iter([False, True])
+        client.is_connected = Mock(
+            side_effect=lambda: next(connection_states, True)
+        )
+        controller = Mock()
+        controller.reconcile_once = AsyncMock()
+
+        task = asyncio.create_task(
+            player_service._watch_telethon_connection(
+                client, controller, interval=0.001
+            )
+        )
+        try:
+            await asyncio.sleep(0.01)
+        finally:
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+
+        controller.reconcile_once.assert_awaited_once_with()
+
+    async def test_connection_monitor_does_not_reconcile_without_reconnect(self):
+        client = Mock()
+        client.is_connected = Mock(return_value=True)
+        controller = Mock()
+        controller.reconcile_once = AsyncMock()
+
+        task = asyncio.create_task(
+            player_service._watch_telethon_connection(
+                client, controller, interval=0.001
+            )
+        )
+        try:
+            await asyncio.sleep(0.005)
+        finally:
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+
+        controller.reconcile_once.assert_not_awaited()
+
+    async def test_connection_monitor_failure_stops_service_and_cleans_up(self):
+        client = Mock()
+        client.start = AsyncMock()
+        client.disconnect = AsyncMock()
+        client.is_connected = Mock(side_effect=RuntimeError("monitor failed"))
+        calls = Mock()
+        calls.start = AsyncMock()
+
+        async def keep_waiting():
+            await asyncio.Event().wait()
+
+        with self.assertRaisesRegex(RuntimeError, "monitor failed"):
+            await run_service(client, calls, keep_waiting)
+
+        client.disconnect.assert_awaited_once_with()
 
     async def test_run_service_starts_and_cleans_up_in_order(self):
         client = Mock()
@@ -50,6 +130,35 @@ class PlayerServiceTests(unittest.IsolatedAsyncioTestCase):
         calls.start.assert_awaited_once_with()
         wait_fn.assert_awaited_once_with()
         client.disconnect.assert_awaited_once_with()
+
+    @unittest.skipUnless(__import__("os").name == "posix", "POSIX file permissions only")
+    async def test_run_service_restricts_telethon_session_file_permissions(self):
+        import os
+        import stat
+        from types import SimpleNamespace
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            session_file = Path(temp_dir) / "mlbb_player.session"
+            client = Mock()
+            observed_modes = []
+            async def create_session():
+                session_file.write_text("sensitive session", encoding="utf-8")
+                observed_modes.append(stat.S_IMODE(session_file.stat().st_mode))
+            client.start = AsyncMock(side_effect=create_session)
+            client.disconnect = AsyncMock()
+            client.session = SimpleNamespace(filename=str(session_file))
+            calls = Mock()
+            calls.start = AsyncMock()
+
+            previous_umask = os.umask(0)
+            try:
+                await run_service(client, calls, AsyncMock())
+            finally:
+                os.umask(previous_umask)
+
+            self.assertEqual(observed_modes, [0o600])
+            self.assertEqual(stat.S_IMODE(session_file.stat().st_mode), 0o600)
+            client.disconnect.assert_awaited_once_with()
 
     async def test_run_service_cleans_up_after_wait_error(self):
         client = Mock()
@@ -130,10 +239,10 @@ class PlayerServiceTests(unittest.IsolatedAsyncioTestCase):
 
 
     async def test_async_main_rejects_missing_group_before_database_or_client_start(self):
-        with patch.object(player_service, "ALLOWED_GROUP_ID", None), \
+        with patch.object(player_service, "ALLOWED_GROUP_IDS", frozenset()), \
              patch.object(player_service, "initialize_database") as initialize, \
              patch.object(player_service, "build_runtime") as build:
-            with self.assertRaisesRegex(RuntimeError, "ALLOWED_GROUP_ID"):
+            with self.assertRaisesRegex(RuntimeError, "ALLOWED_GROUP_IDS"):
                 await player_service.async_main()
         initialize.assert_not_called()
         build.assert_not_called()
@@ -146,7 +255,7 @@ class PlayerServiceTests(unittest.IsolatedAsyncioTestCase):
         controller.shutdown = AsyncMock()
         async def fake_run_service(given_client, given_calls, controller=None):
             events.append(("run", given_client, given_calls, controller))
-        with patch.object(player_service, "ALLOWED_GROUP_ID", -1001), \
+        with patch.object(player_service, "ALLOWED_GROUP_IDS", frozenset({-1001})), \
              patch.object(player_service, "initialize_database", side_effect=lambda: events.append(("database",))), \
              patch.object(player_service, "build_runtime", side_effect=lambda *args: (events.append(("build",)) or (client, calls))), \
              patch.object(player_service, "PlayerController", return_value=controller), \

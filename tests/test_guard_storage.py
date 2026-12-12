@@ -1,6 +1,8 @@
 """Tests for MLBB GUARD persistent settings, warnings, and spam detection."""
 import tempfile
+from contextlib import contextmanager
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from app import database
@@ -17,6 +19,27 @@ class GuardStorageTests(unittest.TestCase):
     def tearDown(self):
         database.DATABASE_PATH = self.original_path
         self.temp_dir.cleanup()
+
+    def test_ensuring_unchanged_group_uses_read_only_sql(self):
+        guard_storage.ensure_group(100, "Stable title")
+        statements = []
+        original_get_connection = guard_storage.get_connection
+
+        @contextmanager
+        def tracking_connection():
+            with original_get_connection() as connection:
+                class ConnectionProxy:
+                    def execute(self, sql, parameters=()):
+                        statements.append(sql.lstrip().split(None, 1)[0].upper())
+                        return connection.execute(sql, parameters)
+                yield ConnectionProxy()
+
+        with mock.patch.object(
+            guard_storage, "get_connection", side_effect=tracking_connection
+        ):
+            guard_storage.ensure_group(100, "Stable title")
+
+        self.assertEqual(statements, ["SELECT", "SELECT"])
 
     def test_group_settings_are_independent(self):
         guard_storage.ensure_group(100, "Group A")

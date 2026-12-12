@@ -26,7 +26,7 @@ def normalize_text(value):
     }))
     # Arabic vowel marks and directional controls should not split a match.
     text = re.sub(r"[\u064b-\u065f\u0670]", "", text)
-    text = text.replace("\u200c", " ").replace("\u200f", "").replace("\u200e", "")
+    text = re.sub(r"[\u200b-\u200f\u202a-\u202e\u2060\ufeff]", " ", text)
     text = re.sub(r"[^0-9a-zآ-ی]+", " ", text)
     return re.sub(r"\s+", " ", text).strip()
 

@@ -1,14 +1,42 @@
 """Shared SQLite schema and connection helpers for MLBB."""
+import os
 import sqlite3
+import stat
 from contextlib import contextmanager
 
 from app.config import DATABASE_PATH
 
 
+def _prepare_database_file():
+    """Create/open the SQLite file without following symlinks; keep it private."""
+    DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    if os.name != "posix":
+        return
+
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    try:
+        descriptor = os.open(
+            str(DATABASE_PATH),
+            os.O_CREAT | os.O_EXCL | os.O_RDWR | nofollow,
+            0o600,
+        )
+    except FileExistsError:
+        # Opening with O_NOFOLLOW and checking the descriptor avoids chmod'ing
+        # an attacker-controlled symlink target if the configured path changed.
+        descriptor = os.open(str(DATABASE_PATH), os.O_RDWR | nofollow)
+
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise RuntimeError("DATABASE_PATH must refer to a regular file")
+        os.fchmod(descriptor, 0o600)
+    finally:
+        os.close(descriptor)
+
+
 @contextmanager
 def get_connection():
     """Yield a configured SQLite connection and always close it afterwards."""
-    DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    _prepare_database_file()
     connection = sqlite3.connect(str(DATABASE_PATH), timeout=15)
     try:
         connection.row_factory = sqlite3.Row
@@ -45,6 +73,15 @@ def initialize_database():
         setting_value TEXT NOT NULL,
         updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
         PRIMARY KEY (chat_id, setting_key),
+        FOREIGN KEY (chat_id) REFERENCES groups(chat_id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS user_mute_permissions (
+        chat_id INTEGER NOT NULL,
+        user_id INTEGER NOT NULL,
+        permissions_json TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (chat_id, user_id),
         FOREIGN KEY (chat_id) REFERENCES groups(chat_id) ON DELETE CASCADE
     );
 
@@ -117,6 +154,103 @@ def initialize_database():
         expires_at TEXT,
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
+
+    CREATE TABLE IF NOT EXISTS purchase_orders (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        customer_id INTEGER NOT NULL,
+        chat_id INTEGER NOT NULL,
+        plan_code TEXT NOT NULL,
+        amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+        currency TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending_payment'
+            CHECK (status IN ('pending_payment', 'submitted', 'approved', 'rejected', 'cancelled')),
+        reviewed_by INTEGER,
+        reviewed_at TEXT,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (chat_id) REFERENCES groups(chat_id) ON DELETE RESTRICT
+    );
+
+    CREATE TABLE IF NOT EXISTS purchase_order_services (
+        order_id INTEGER NOT NULL,
+        service TEXT NOT NULL CHECK (service IN ('guard', 'player')),
+        PRIMARY KEY (order_id, service),
+        FOREIGN KEY (order_id) REFERENCES purchase_orders(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS payment_submissions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        order_id INTEGER NOT NULL,
+        customer_id INTEGER NOT NULL,
+        receipt_file_id TEXT NOT NULL,
+        customer_note TEXT,
+        status TEXT NOT NULL DEFAULT 'submitted'
+            CHECK (status IN ('submitted', 'approved', 'rejected')),
+        reviewed_by INTEGER,
+        reviewed_at TEXT,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (order_id) REFERENCES purchase_orders(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_purchase_orders_customer_status
+        ON purchase_orders(customer_id, status, id);
+    CREATE INDEX IF NOT EXISTS idx_purchase_orders_status_created
+        ON purchase_orders(status, created_at);
+    CREATE INDEX IF NOT EXISTS idx_payment_submissions_order
+        ON payment_submissions(order_id, id);
+
+    CREATE TABLE IF NOT EXISTS group_service_access (
+        chat_id INTEGER NOT NULL,
+        service TEXT NOT NULL CHECK (service IN ('guard', 'player')),
+        entitlement_status TEXT NOT NULL DEFAULT 'pending'
+            CHECK (entitlement_status IN ('pending', 'approved', 'revoked')),
+        subscription_expires_at TEXT,
+        activation_mode TEXT NOT NULL DEFAULT 'inactive'
+            CHECK (activation_mode IN ('inactive', 'active', 'test')),
+        test_expires_at TEXT,
+        approved_by INTEGER,
+        updated_by INTEGER,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (chat_id, service),
+        FOREIGN KEY (chat_id) REFERENCES groups(chat_id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS group_test_settings (
+        chat_id INTEGER PRIMARY KEY,
+        duration_seconds INTEGER NOT NULL CHECK (duration_seconds BETWEEN 1 AND 31536000),
+        updated_by INTEGER NOT NULL,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (chat_id) REFERENCES groups(chat_id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS owner_command_receipts (
+        chat_id INTEGER NOT NULL,
+        message_id INTEGER NOT NULL,
+        actor_id INTEGER NOT NULL,
+        command_text TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (chat_id, message_id),
+        FOREIGN KEY (chat_id) REFERENCES groups(chat_id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS group_service_audit (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        chat_id INTEGER NOT NULL,
+        service TEXT NOT NULL CHECK (service IN ('guard', 'player')),
+        actor_id INTEGER NOT NULL,
+        action TEXT NOT NULL,
+        mode TEXT,
+        duration_seconds INTEGER,
+        details TEXT,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (chat_id) REFERENCES groups(chat_id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_group_service_access_expiry
+        ON group_service_access(activation_mode, subscription_expires_at, test_expires_at);
+    CREATE INDEX IF NOT EXISTS idx_group_service_audit_group
+        ON group_service_audit(chat_id, id);
 
     CREATE TABLE IF NOT EXISTS playback_queue (
         id INTEGER PRIMARY KEY AUTOINCREMENT,

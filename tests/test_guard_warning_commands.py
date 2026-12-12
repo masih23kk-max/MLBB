@@ -16,7 +16,7 @@ class GuardWarningCommandTests(unittest.TestCase):
             Bot(token="123456:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi")
         )
         cls.handlers = {
-            handler.callback.__name__: handler.callback
+            handler.handler.__name__: handler.handler
             for handler in dispatcher.message_handlers.handlers
         }
 
@@ -32,7 +32,7 @@ class GuardWarningCommandTests(unittest.TestCase):
                     return_value=SimpleNamespace(status="member")
                 )
             ),
-            reply_to_message=SimpleNamespace(from_user=target),
+            reply_to_message=SimpleNamespace(from_user=target, sender_chat=None),
             reply=mock.AsyncMock(),
             get_args=lambda: args,
             get_command=lambda: "/" + command,

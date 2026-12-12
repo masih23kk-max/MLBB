@@ -1,6 +1,8 @@
 """Tests for the MLBB PLAYER queue storage."""
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from unittest.mock import patch
 from pathlib import Path
 
@@ -13,7 +15,9 @@ class PlayerStorageTests(unittest.TestCase):
         self.original_path = database.DATABASE_PATH
         database.DATABASE_PATH = Path(self.temp_dir.name) / "player.sqlite3"
         database.initialize_database()
-        self.group_id_patcher = patch.object(player_storage, "ALLOWED_GROUP_ID", -1001)
+        self.group_id_patcher = patch.object(
+            player_storage, "ALLOWED_GROUP_IDS", frozenset({-1001})
+        )
         self.group_id_patcher.start()
         with database.get_connection() as connection:
             connection.execute(
@@ -29,6 +33,25 @@ class PlayerStorageTests(unittest.TestCase):
         self.group_id_patcher.stop()
         database.DATABASE_PATH = self.original_path
         self.temp_dir.cleanup()
+
+    def test_group_queue_limit_is_enforced(self):
+        with patch.object(player_storage, "MAX_QUEUE_ITEMS_PER_GROUP", 2):
+            player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/a.mp3", "One")
+            player_storage.enqueue(-1001, 20, "audio", "https://media.example.test/b.mp3", "Two")
+            with self.assertRaisesRegex(ValueError, "صف گروه پر است"):
+                player_storage.enqueue(-1001, 30, "audio", "https://media.example.test/c.mp3", "Three")
+        self.assertEqual(len(player_storage.get_queue(-1001)), 2)
+
+    def test_requester_queue_limit_is_enforced_without_blocking_other_members(self):
+        with patch.object(player_storage, "MAX_QUEUE_ITEMS_PER_REQUESTER", 1):
+            player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/a.mp3", "One")
+            player_storage.enqueue(-1001, 20, "audio", "https://media.example.test/b.mp3", "Two")
+            with self.assertRaisesRegex(ValueError, "هر عضو حداکثر"):
+                player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/c.mp3", "Three")
+        self.assertEqual(
+            [item["requested_by"] for item in player_storage.get_queue(-1001)],
+            [10, 20],
+        )
 
     def test_group_volume_defaults_and_is_isolated(self):
         self.assertEqual(player_storage.get_volume(-1001), 100)
@@ -88,7 +111,7 @@ class PlayerStorageTests(unittest.TestCase):
                     operation()
 
     def test_storage_denies_all_groups_when_allowlist_is_unset(self):
-        with patch.object(player_storage, "ALLOWED_GROUP_ID", None):
+        with patch.object(player_storage, "ALLOWED_GROUP_IDS", frozenset()):
             with self.assertRaises(ValueError):
                 player_storage.get_queue(-1001)
             with self.assertRaises(ValueError):
@@ -146,6 +169,20 @@ class PlayerStorageTests(unittest.TestCase):
         self.assertIsNone(player_storage.skip_current(-1001))
         self.assertEqual(player_storage.get_playback_state(-1001)["status"], "idle")
 
+    def test_storage_accepts_each_configured_group_independently(self):
+        with patch.object(
+            player_storage, "ALLOWED_GROUP_IDS",
+            frozenset({-1001, -1002})
+        ):
+            player_storage.enqueue(
+                -1002, 20, "audio",
+                "https://media.example.test/b.mp3", "Group Two song"
+            )
+            self.assertEqual(
+                player_storage.get_queue(-1002)[0]["title"], "Group Two song"
+            )
+            self.assertEqual(player_storage.get_queue(-1001), [])
+
     def test_get_all_playback_states_returns_group_states(self):
         player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/a.mp3", "Song A")
         player_storage.start_next(-1001)
@@ -153,6 +190,26 @@ class PlayerStorageTests(unittest.TestCase):
         self.assertEqual(len(states), 1)
         self.assertEqual(states[0]["chat_id"], -1001)
         self.assertEqual(states[0]["status"], "playing")
+
+    def test_get_all_playback_states_includes_all_allowlisted_groups(self):
+        with patch.object(
+            player_storage, "ALLOWED_GROUP_IDS",
+            frozenset({-1001, -1002})
+        ):
+            player_storage.enqueue(
+                -1001, 10, "audio",
+                "https://media.example.test/a.mp3", "Group One"
+            )
+            player_storage.enqueue(
+                -1002, 20, "audio",
+                "https://media.example.test/b.mp3", "Group Two"
+            )
+            player_storage.start_next(-1001)
+            player_storage.start_next(-1002)
+            states = player_storage.get_all_playback_states()
+            self.assertEqual(
+                [state["chat_id"] for state in states], [-1002, -1001]
+            )
 
     def test_advance_after_end_promotes_next_item(self):
         player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/a.mp3", "First")
@@ -177,6 +234,52 @@ class PlayerStorageTests(unittest.TestCase):
         self.assertIsNone(player_storage.advance_after_end(-1001, current["id"]))
         self.assertEqual(player_storage.get_playback_state(-1001)["status"], "idle")
 
+
+    def test_concurrent_skip_and_stream_end_are_linearizable(self):
+        first_id = player_storage.enqueue(
+            -1001, 10, "audio",
+            "https://media.example.test/first.mp3", "First"
+        )
+        second_id = player_storage.enqueue(
+            -1001, 20, "audio",
+            "https://media.example.test/second.mp3", "Second"
+        )
+        third_id = player_storage.enqueue(
+            -1001, 30, "audio",
+            "https://media.example.test/third.mp3", "Third"
+        )
+        current = player_storage.start_next(-1001)
+        self.assertEqual(current["id"], first_id)
+
+        barrier = Barrier(2)
+
+        def skip():
+            barrier.wait()
+            return player_storage.skip_current(-1001)
+
+        def stream_end():
+            barrier.wait()
+            return player_storage.advance_after_end(-1001, first_id)
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            skip_future = executor.submit(skip)
+            end_future = executor.submit(stream_end)
+            skipped = skip_future.result(timeout=10)
+            advanced = end_future.result(timeout=10)
+
+        state = player_storage.get_playback_state(-1001)
+        queued_ids = [item["id"] for item in player_storage.get_queue(-1001)]
+        # If stream-end wins, skip advances once more to Third.
+        # If skip wins, the stale stream-end event cannot advance it.
+        self.assertIn(state["item_id"], (second_id, third_id))
+        if state["item_id"] == second_id:
+            self.assertEqual(skipped["id"], second_id)
+            self.assertFalse(advanced)
+            self.assertEqual(queued_ids, [third_id])
+        else:
+            self.assertEqual(skipped["id"], third_id)
+            self.assertEqual(advanced["id"], second_id)
+            self.assertEqual(queued_ids, [])
 
     def test_remove_queue_item_is_limited_to_requester_unless_admin(self):
         first_id = player_storage.enqueue(

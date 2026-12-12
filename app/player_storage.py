@@ -1,15 +1,19 @@
 """Persistent, isolated playback queue operations for MLBB PLAYER."""
 from app.database import get_connection
-from app.config import ALLOWED_GROUP_ID
+from app.config import ALLOWED_GROUP_IDS
 from app.media_source import validate_media_source
 
 
+MAX_QUEUE_ITEMS_PER_GROUP = 100
+MAX_QUEUE_ITEMS_PER_REQUESTER = 10
+
+
 def _validate_chat_id(chat_id):
-    """Reject every chat except the one private group configured for MLBB."""
+    """Reject chats outside the explicit multi-group allowlist."""
     if isinstance(chat_id, bool) or not isinstance(chat_id, int):
         raise ValueError("chat_id must be an integer")
-    if ALLOWED_GROUP_ID is None or chat_id != ALLOWED_GROUP_ID:
-        raise ValueError("MLBB is restricted to its configured private group")
+    if chat_id not in ALLOWED_GROUP_IDS:
+        raise ValueError("chat_id is not in the configured MLBB group allowlist")
 
 
 def _validate_item(chat_id, requested_by, media_type, source, title):
@@ -24,14 +28,37 @@ def _validate_item(chat_id, requested_by, media_type, source, title):
 
 
 def enqueue(chat_id, requested_by, media_type, source, title):
-    """Append one item to a group's queue and return its database ID."""
+    """Append one item if group and requester queue limits remain available."""
     _validate_item(chat_id, requested_by, media_type, source, title)
     with get_connection() as connection:
+        # Serialize count-and-insert so simultaneous requests cannot exceed limits.
+        connection.execute("BEGIN IMMEDIATE")
         group = connection.execute(
             "SELECT chat_id FROM groups WHERE chat_id = ?", (chat_id,)
         ).fetchone()
         if group is None:
             raise ValueError("group is not registered")
+        group_count = connection.execute(
+            "SELECT COUNT(*) AS total FROM playback_queue WHERE chat_id = ?",
+            (chat_id,),
+        ).fetchone()["total"]
+        if group_count >= MAX_QUEUE_ITEMS_PER_GROUP:
+            raise ValueError(
+                "صف گروه پر است؛ حداکثر {} درخواست در صف مجاز است.".format(
+                    MAX_QUEUE_ITEMS_PER_GROUP
+                )
+            )
+        requester_count = connection.execute(
+            """SELECT COUNT(*) AS total FROM playback_queue
+               WHERE chat_id = ? AND requested_by = ?""",
+            (chat_id, requested_by),
+        ).fetchone()["total"]
+        if requester_count >= MAX_QUEUE_ITEMS_PER_REQUESTER:
+            raise ValueError(
+                "هر عضو حداکثر {} درخواست هم‌زمان در صف این گروه می‌تواند داشته باشد.".format(
+                    MAX_QUEUE_ITEMS_PER_REQUESTER
+                )
+            )
         cursor = connection.execute(
             """INSERT INTO playback_queue
                (chat_id, requested_by, media_type, source, title)
@@ -60,7 +87,6 @@ def pop_next(chat_id):
     """Atomically remove and return the next item for one group."""
     _validate_chat_id(chat_id)
     with get_connection() as connection:
-        # Serialize consumers so two workers cannot return the same queue item.
         connection.execute("BEGIN IMMEDIATE")
         row = connection.execute(
             """SELECT id, chat_id, requested_by, media_type, source, title, created_at
@@ -220,9 +246,11 @@ def skip_current(chat_id):
 
 
 def get_all_playback_states():
-    """Return playback state for the one configured private group only."""
-    if ALLOWED_GROUP_ID is None:
+    """Return playback states for all configured groups, never unlisted groups."""
+    allowed_ids = set(ALLOWED_GROUP_IDS)
+    if not allowed_ids:
         return []
+    placeholders = ",".join("?" for _ in allowed_ids)
     with get_connection() as connection:
         rows = connection.execute(
             """SELECT s.chat_id, s.status, s.item_id, s.requested_by,
@@ -230,9 +258,9 @@ def get_all_playback_states():
                       COALESCE(v.volume, 100) AS volume
                FROM playback_state AS s
                LEFT JOIN playback_volume AS v ON v.chat_id = s.chat_id
-               WHERE s.chat_id = ?
-               ORDER BY s.chat_id""",
-            (ALLOWED_GROUP_ID,),
+               WHERE s.chat_id IN ({})
+               ORDER BY s.chat_id""".format(placeholders),
+            tuple(sorted(allowed_ids)),
         ).fetchall()
         return [dict(row) for row in rows]
 
@@ -281,7 +309,6 @@ def advance_after_end(chat_id, expected_item_id):
         return dict(row)
 
 
-
 def get_volume(chat_id):
     """Return a group volume level, defaulting to 100 percent."""
     _validate_chat_id(chat_id)
@@ -311,6 +338,7 @@ def set_volume(chat_id, volume):
             (chat_id, volume),
         )
         return volume
+
 
 def remove_queue_item(chat_id, item_id, requested_by, allow_any=False):
     """Remove a pending queue item owned by the requester or by an admin."""

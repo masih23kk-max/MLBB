@@ -1,0 +1,6 @@
+steps:
+  - label: ":python: Install dependencies and run unit tests"
+    command:
+      - "python3 -m pip install --upgrade pip"
+      - "python3 -m pip install -r requirements.txt"
+      - "python3 -m unittest discover -s tests -v"
