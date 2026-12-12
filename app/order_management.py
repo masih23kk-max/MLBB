@@ -107,7 +107,7 @@ def list_pending_payments(actor_id):
     with get_connection() as connection:
         rows = connection.execute(
             "SELECT o.id AS order_id, o.customer_id, o.chat_id, o.plan_code, "
-            "o.amount_minor, o.currency, o.created_at, p.id AS payment_id, "
+            "o.duration_days, o.amount_minor, o.currency, o.created_at, p.id AS payment_id, "
             "p.receipt_file_id, p.customer_note, p.created_at AS submitted_at "
             "FROM purchase_orders o JOIN payment_submissions p ON p.order_id=o.id "
             "WHERE o.status='submitted' AND p.status='submitted' "
@@ -134,8 +134,6 @@ def review_payment(order_id, actor_id, approve, subscription_expires_at=None):
     if type(approve) is not bool:
         raise ValueError("approve must be a boolean")
     expiry_text = None
-    if approve and subscription_expires_at is None:
-        raise ValueError("A subscription expiry is required for paid approval.")
     if subscription_expires_at is not None:
         if not isinstance(subscription_expires_at, datetime) or subscription_expires_at.tzinfo is None:
             raise ValueError("subscription_expires_at must be a timezone-aware datetime")
@@ -145,11 +143,24 @@ def review_payment(order_id, actor_id, approve, subscription_expires_at=None):
         expiry_text = expiry.isoformat(timespec="seconds")
     with get_connection() as connection:
         order = connection.execute(
-            "SELECT customer_id, chat_id, status FROM purchase_orders WHERE id=?",
+            "SELECT customer_id, chat_id, status, duration_days FROM purchase_orders WHERE id=?",
             (order_id,),
         ).fetchone()
         if order is None:
             raise OrderError("Order does not exist.")
+        if approve and subscription_expires_at is None:
+            if order["duration_days"] is None:
+                raise ValueError("A subscription duration or explicit expiry is required for paid approval.")
+            subscription_expires_at = datetime.now(timezone.utc) + __import__(
+                "datetime"
+            ).timedelta(days=order["duration_days"])
+        if subscription_expires_at is not None:
+            if not isinstance(subscription_expires_at, datetime) or subscription_expires_at.tzinfo is None:
+                raise ValueError("subscription_expires_at must be a timezone-aware datetime")
+            expiry = subscription_expires_at.astimezone(timezone.utc)
+            if expiry <= datetime.now(timezone.utc):
+                raise ValueError("subscription expiry must be in the future")
+            expiry_text = expiry.isoformat(timespec="seconds")
         if order["status"] != "submitted":
             raise OrderError("Only submitted payments can be reviewed.")
         payment = connection.execute(
@@ -309,8 +320,9 @@ def create_order_from_plan(customer_id, chat_id, plan_code):
         )
         cursor = connection.execute(
             "INSERT INTO purchase_orders "
-            "(customer_id, chat_id, plan_code, amount_minor, currency) VALUES (?, ?, ?, ?, ?)",
-            (customer_id, chat_id, plan["plan_code"], plan["amount_minor"], plan["currency"]),
+            "(customer_id, chat_id, plan_code, duration_days, amount_minor, currency) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (customer_id, chat_id, plan["plan_code"], plan["duration_days"], plan["amount_minor"], plan["currency"]),
         )
         order_id = cursor.lastrowid
         connection.executemany(
