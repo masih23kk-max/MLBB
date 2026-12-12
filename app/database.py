@@ -155,6 +155,50 @@ def initialize_database():
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
 
+    CREATE TABLE IF NOT EXISTS purchase_orders (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        customer_id INTEGER NOT NULL,
+        chat_id INTEGER NOT NULL,
+        plan_code TEXT NOT NULL,
+        amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+        currency TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending_payment'
+            CHECK (status IN ('pending_payment', 'submitted', 'approved', 'rejected', 'cancelled')),
+        reviewed_by INTEGER,
+        reviewed_at TEXT,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (chat_id) REFERENCES groups(chat_id) ON DELETE RESTRICT
+    );
+
+    CREATE TABLE IF NOT EXISTS purchase_order_services (
+        order_id INTEGER NOT NULL,
+        service TEXT NOT NULL CHECK (service IN ('guard', 'player')),
+        PRIMARY KEY (order_id, service),
+        FOREIGN KEY (order_id) REFERENCES purchase_orders(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS payment_submissions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        order_id INTEGER NOT NULL,
+        customer_id INTEGER NOT NULL,
+        receipt_file_id TEXT NOT NULL,
+        customer_note TEXT,
+        status TEXT NOT NULL DEFAULT 'submitted'
+            CHECK (status IN ('submitted', 'approved', 'rejected')),
+        reviewed_by INTEGER,
+        reviewed_at TEXT,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (order_id) REFERENCES purchase_orders(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_purchase_orders_customer_status
+        ON purchase_orders(customer_id, status, id);
+    CREATE INDEX IF NOT EXISTS idx_purchase_orders_status_created
+        ON purchase_orders(status, created_at);
+    CREATE INDEX IF NOT EXISTS idx_payment_submissions_order
+        ON payment_submissions(order_id, id);
+
     CREATE TABLE IF NOT EXISTS group_service_access (
         chat_id INTEGER NOT NULL,
         service TEXT NOT NULL CHECK (service IN ('guard', 'player')),

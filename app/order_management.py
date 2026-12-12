@@ -1,0 +1,197 @@
+"""Customer purchase orders and owner-reviewed payment receipts.
+
+The module stores Telegram file IDs rather than downloading customer receipts.
+Payment approval and entitlement creation happen in one SQLite transaction.
+"""
+from datetime import datetime, timezone
+
+from app.config import OWNER_TELEGRAM_ID
+from app.database import get_connection
+
+
+_SERVICES = frozenset(("guard", "player"))
+_CURRENCIES = frozenset(("IRR", "IRT", "USD"))
+
+
+class OrderError(ValueError):
+    """Raised for invalid order or payment state transitions."""
+
+
+class OrderAuthorizationError(PermissionError):
+    """Raised when a customer or owner attempts an unauthorized operation."""
+
+
+def _require_owner(actor_id):
+    if OWNER_TELEGRAM_ID is None or type(actor_id) is not int or actor_id != OWNER_TELEGRAM_ID:
+        raise OrderAuthorizationError("Only the configured platform owner may review payments.")
+
+
+def _validate_chat_id(chat_id):
+    if type(chat_id) is not int or chat_id >= 0:
+        raise ValueError("chat_id must be a negative Telegram group ID")
+
+
+def _validate_services(services):
+    result = tuple(sorted(set(services)))
+    if not result or len(result) != len(tuple(services)) or any(s not in _SERVICES for s in result):
+        raise ValueError("services must contain unique guard/player values")
+    return result
+
+
+def create_order(customer_id, chat_id, services, plan_code, amount_minor, currency):
+    """Create a pending order; this does not grant access or activate bots."""
+    if type(customer_id) is not int or customer_id <= 0:
+        raise ValueError("customer_id must be a positive Telegram user ID")
+    _validate_chat_id(chat_id)
+    services = _validate_services(services)
+    if not isinstance(plan_code, str) or not plan_code.strip() or len(plan_code) > 64:
+        raise ValueError("plan_code must contain 1-64 characters")
+    if type(amount_minor) is not int or amount_minor <= 0:
+        raise ValueError("amount_minor must be a positive integer")
+    currency = str(currency).upper()
+    if currency not in _CURRENCIES:
+        raise ValueError("currency must be IRR, IRT, or USD")
+    with get_connection() as connection:
+        connection.execute(
+            "INSERT OR IGNORE INTO groups (chat_id, title) VALUES (?, '')", (chat_id,)
+        )
+        cursor = connection.execute(
+            "INSERT INTO purchase_orders "
+            "(customer_id, chat_id, plan_code, amount_minor, currency) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (customer_id, chat_id, plan_code.strip(), amount_minor, currency),
+        )
+        order_id = cursor.lastrowid
+        connection.executemany(
+            "INSERT INTO purchase_order_services (order_id, service) VALUES (?, ?)",
+            [(order_id, service) for service in services],
+        )
+    return order_id
+
+
+def submit_payment(order_id, customer_id, receipt_file_id, customer_note=None):
+    """Attach a Telegram receipt file ID to the customer's own pending order."""
+    if type(order_id) is not int or order_id <= 0:
+        raise ValueError("order_id must be a positive integer")
+    if type(customer_id) is not int or customer_id <= 0:
+        raise ValueError("customer_id must be a positive Telegram user ID")
+    if not isinstance(receipt_file_id, str) or not receipt_file_id.strip() or len(receipt_file_id) > 512:
+        raise ValueError("receipt_file_id must contain 1-512 characters")
+    if customer_note is not None and (not isinstance(customer_note, str) or len(customer_note) > 1000):
+        raise ValueError("customer_note must be at most 1000 characters")
+    with get_connection() as connection:
+        order = connection.execute(
+            "SELECT customer_id, status FROM purchase_orders WHERE id=?", (order_id,)
+        ).fetchone()
+        if order is None or order["customer_id"] != customer_id:
+            raise OrderAuthorizationError("Order not found for this customer.")
+        if order["status"] != "pending_payment":
+            raise OrderError("This order is not waiting for a payment receipt.")
+        cursor = connection.execute(
+            "INSERT INTO payment_submissions "
+            "(order_id, customer_id, receipt_file_id, customer_note) VALUES (?, ?, ?, ?)",
+            (order_id, customer_id, receipt_file_id.strip(), customer_note),
+        )
+        connection.execute(
+            "UPDATE purchase_orders SET status='submitted', updated_at=CURRENT_TIMESTAMP WHERE id=?",
+            (order_id,),
+        )
+    return cursor.lastrowid
+
+
+def list_pending_payments(actor_id):
+    """Return submitted orders for the owner review queue."""
+    _require_owner(actor_id)
+    with get_connection() as connection:
+        rows = connection.execute(
+            "SELECT o.id AS order_id, o.customer_id, o.chat_id, o.plan_code, "
+            "o.amount_minor, o.currency, o.created_at, p.id AS payment_id, "
+            "p.receipt_file_id, p.customer_note, p.created_at AS submitted_at "
+            "FROM purchase_orders o JOIN payment_submissions p ON p.order_id=o.id "
+            "WHERE o.status='submitted' AND p.status='submitted' "
+            "ORDER BY p.id"
+        ).fetchall()
+        result = []
+        for row in rows:
+            item = dict(row)
+            item["services"] = [
+                r["service"] for r in connection.execute(
+                    "SELECT service FROM purchase_order_services WHERE order_id=? ORDER BY service",
+                    (item["order_id"],),
+                ).fetchall()
+            ]
+            result.append(item)
+    return result
+
+
+def review_payment(order_id, actor_id, approve, subscription_expires_at=None):
+    """Owner approves/rejects a submitted receipt; approval grants entitlement only."""
+    _require_owner(actor_id)
+    if type(order_id) is not int or order_id <= 0:
+        raise ValueError("order_id must be a positive integer")
+    if type(approve) is not bool:
+        raise ValueError("approve must be a boolean")
+    expiry_text = None
+    if subscription_expires_at is not None:
+        if not isinstance(subscription_expires_at, datetime) or subscription_expires_at.tzinfo is None:
+            raise ValueError("subscription_expires_at must be a timezone-aware datetime")
+        expiry = subscription_expires_at.astimezone(timezone.utc)
+        if expiry <= datetime.now(timezone.utc):
+            raise ValueError("subscription expiry must be in the future")
+        expiry_text = expiry.isoformat(timespec="seconds")
+    with get_connection() as connection:
+        order = connection.execute(
+            "SELECT customer_id, chat_id, status FROM purchase_orders WHERE id=?",
+            (order_id,),
+        ).fetchone()
+        if order is None:
+            raise OrderError("Order does not exist.")
+        if order["status"] != "submitted":
+            raise OrderError("Only submitted payments can be reviewed.")
+        payment = connection.execute(
+            "SELECT id FROM payment_submissions WHERE order_id=? AND status='submitted' "
+            "ORDER BY id DESC LIMIT 1", (order_id,)
+        ).fetchone()
+        if payment is None:
+            raise OrderError("No pending receipt exists for this order.")
+        services = [
+            row["service"] for row in connection.execute(
+                "SELECT service FROM purchase_order_services WHERE order_id=? ORDER BY service",
+                (order_id,),
+            ).fetchall()
+        ]
+        if not services:
+            raise OrderError("Order has no services.")
+        status = "approved" if approve else "rejected"
+        connection.execute(
+            "UPDATE payment_submissions SET status=?, reviewed_by=?, reviewed_at=CURRENT_TIMESTAMP "
+            "WHERE id=?", (status, actor_id, payment["id"])
+        )
+        connection.execute(
+            "UPDATE purchase_orders SET status=?, reviewed_by=?, reviewed_at=CURRENT_TIMESTAMP, "
+            "updated_at=CURRENT_TIMESTAMP WHERE id=?", (status, actor_id, order_id)
+        )
+        if approve:
+            connection.execute(
+                "INSERT OR IGNORE INTO groups (chat_id, title) VALUES (?, '')",
+                (order["chat_id"],),
+            )
+            for service in services:
+                connection.execute(
+                    "INSERT INTO group_service_access "
+                    "(chat_id, service, entitlement_status, subscription_expires_at, "
+                    "activation_mode, test_expires_at, approved_by, updated_by, updated_at) "
+                    "VALUES (?, ?, 'approved', ?, 'inactive', NULL, ?, ?, CURRENT_TIMESTAMP) "
+                    "ON CONFLICT(chat_id, service) DO UPDATE SET "
+                    "entitlement_status='approved', subscription_expires_at=excluded.subscription_expires_at, "
+                    "activation_mode='inactive', test_expires_at=NULL, approved_by=excluded.approved_by, "
+                    "updated_by=excluded.updated_by, updated_at=CURRENT_TIMESTAMP",
+                    (order["chat_id"], service, expiry_text, actor_id, actor_id),
+                )
+                connection.execute(
+                    "INSERT INTO group_service_audit "
+                    "(chat_id, service, actor_id, action, details) "
+                    "VALUES (?, ?, ?, 'payment_approved', ?)",
+                    (order["chat_id"], service, actor_id, "order_id=%s" % order_id),
+                )
+    return {"order_id": order_id, "status": status, "chat_id": order["chat_id"], "services": services}

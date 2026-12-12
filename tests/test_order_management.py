@@ -1,0 +1,114 @@
+"""Tests for customer order submission and owner-reviewed payment approval."""
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest.mock import patch
+
+from app import database, order_management as orders
+
+
+class OrderManagementTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.old_path = database.DATABASE_PATH
+        database.DATABASE_PATH = Path(self.temp_dir.name) / "orders.sqlite3"
+        database.initialize_database()
+        self.owner = 987654321
+        self.customer = 123456789
+        self.chat = -1001234567890
+        self.owner_patch = patch.object(orders, "OWNER_TELEGRAM_ID", self.owner)
+        self.owner_patch.start()
+
+    def tearDown(self):
+        self.owner_patch.stop()
+        database.DATABASE_PATH = self.old_path
+        self.temp_dir.cleanup()
+
+    def make_submitted_order(self, services=("guard", "player")):
+        order_id = orders.create_order(
+            self.customer, self.chat, services, "monthly", 2500000, "IRT"
+        )
+        orders.submit_payment(order_id, self.customer, "telegram-file-id-123", "رسید پرداخت")
+        return order_id
+
+    def test_order_creation_does_not_grant_entitlement(self):
+        order_id = orders.create_order(
+            self.customer, self.chat, ("guard",), "monthly", 100000, "IRT"
+        )
+        with database.get_connection() as db:
+            order = db.execute("SELECT status FROM purchase_orders WHERE id=?", (order_id,)).fetchone()
+            access = db.execute(
+                "SELECT 1 FROM group_service_access WHERE chat_id=?", (self.chat,)
+            ).fetchone()
+        self.assertEqual(order["status"], "pending_payment")
+        self.assertIsNone(access)
+
+    def test_only_order_customer_can_submit_receipt(self):
+        order_id = orders.create_order(
+            self.customer, self.chat, ("guard",), "monthly", 100000, "IRT"
+        )
+        with self.assertRaises(orders.OrderAuthorizationError):
+            orders.submit_payment(order_id, self.customer + 1, "file-id")
+
+    def test_receipt_moves_order_to_submitted(self):
+        order_id = self.make_submitted_order(("guard",))
+        self.assertEqual(orders.list_pending_payments(self.owner)[0]["order_id"], order_id)
+        with database.get_connection() as db:
+            row = db.execute("SELECT status, receipt_file_id FROM payment_submissions").fetchone()
+        self.assertEqual((row["status"], row["receipt_file_id"]), ("submitted", "telegram-file-id-123"))
+
+    def test_non_owner_cannot_review_or_list_payments(self):
+        order_id = self.make_submitted_order(("guard",))
+        with self.assertRaises(orders.OrderAuthorizationError):
+            orders.review_payment(order_id, self.owner + 1, True)
+        with self.assertRaises(orders.OrderAuthorizationError):
+            orders.list_pending_payments(self.owner + 1)
+
+    def test_approval_grants_only_ordered_services_and_does_not_activate(self):
+        order_id = self.make_submitted_order(("guard",))
+        result = orders.review_payment(order_id, self.owner, True)
+        self.assertEqual(result["status"], "approved")
+        with database.get_connection() as db:
+            row = db.execute(
+                "SELECT service, entitlement_status, activation_mode "
+                "FROM group_service_access WHERE chat_id=?", (self.chat,)
+            ).fetchall()
+        self.assertEqual([tuple(r) for r in row], [("guard", "approved", "inactive")])
+
+    def test_rejection_does_not_grant_entitlement(self):
+        order_id = self.make_submitted_order(("player",))
+        orders.review_payment(order_id, self.owner, False)
+        with database.get_connection() as db:
+            access = db.execute(
+                "SELECT 1 FROM group_service_access WHERE chat_id=?", (self.chat,)
+            ).fetchone()
+            status = db.execute("SELECT status FROM purchase_orders WHERE id=?", (order_id,)).fetchone()
+        self.assertIsNone(access)
+        self.assertEqual(status["status"], "rejected")
+
+    def test_payment_cannot_be_reviewed_twice(self):
+        order_id = self.make_submitted_order(("guard",))
+        orders.review_payment(order_id, self.owner, True)
+        with self.assertRaises(orders.OrderError):
+            orders.review_payment(order_id, self.owner, False)
+
+    def test_subscription_expiry_is_validated(self):
+        order_id = self.make_submitted_order(("guard",))
+        with self.assertRaises(ValueError):
+            orders.review_payment(
+                order_id, self.owner, True,
+                subscription_expires_at=datetime.now(timezone.utc) - timedelta(seconds=1),
+            )
+
+    def test_invalid_order_values_are_rejected(self):
+        with self.assertRaises(ValueError):
+            orders.create_order(self.customer, self.chat, ("guard", "guard"), "monthly", 10, "IRT")
+        with self.assertRaises(ValueError):
+            orders.create_order(self.customer, self.chat, ("store",), "monthly", 10, "IRT")
+        with self.assertRaises(ValueError):
+            orders.create_order(self.customer, self.chat, ("guard",), "monthly", 0, "IRT")
+
+
+if __name__ == "__main__":
+    unittest.main()
