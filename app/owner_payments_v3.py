@@ -97,7 +97,7 @@ def create_owner_payments_router():
                     currency=plan["currency"], services="، ".join(plan["services"]),
                 )
             )
-        await message.answer("\\n".join(lines))
+        await message.answer("\n".join(lines))
 
     @router.message(Command("catalog_add"))
     async def add_catalog_plan(message: Message):
@@ -106,7 +106,7 @@ def create_owner_payments_router():
         parts = (message.text or "").split(maxsplit=6)
         if len(parts) != 7:
             await message.answer(
-                "قالب: /catalog_add CODE DAYS AMOUNT CURRENCY SERVICES TITLE\\n"
+                "قالب: /catalog_add CODE DAYS AMOUNT CURRENCY SERVICES TITLE\n"
                 "نمونه قالب: /catalog_add guard30 30 750000 IRT guard عنوان_پلن"
             )
             return
