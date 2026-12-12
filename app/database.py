@@ -180,6 +180,16 @@ def initialize_database():
         FOREIGN KEY (chat_id) REFERENCES groups(chat_id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS owner_command_receipts (
+        chat_id INTEGER NOT NULL,
+        message_id INTEGER NOT NULL,
+        actor_id INTEGER NOT NULL,
+        command_text TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (chat_id, message_id),
+        FOREIGN KEY (chat_id) REFERENCES groups(chat_id) ON DELETE CASCADE
+    );
+
     CREATE TABLE IF NOT EXISTS group_service_audit (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         chat_id INTEGER NOT NULL,
