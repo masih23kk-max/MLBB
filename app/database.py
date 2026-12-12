@@ -155,6 +155,24 @@ def initialize_database():
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
 
+    CREATE TABLE IF NOT EXISTS plan_catalog (
+        plan_code TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        duration_days INTEGER NOT NULL CHECK (duration_days BETWEEN 1 AND 3650),
+        amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+        currency TEXT NOT NULL CHECK (currency IN ('IRR', 'IRT', 'USD')),
+        is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS plan_catalog_services (
+        plan_code TEXT NOT NULL,
+        service TEXT NOT NULL CHECK (service IN ('guard', 'player')),
+        PRIMARY KEY (plan_code, service),
+        FOREIGN KEY (plan_code) REFERENCES plan_catalog(plan_code) ON DELETE CASCADE
+    );
+
     CREATE TABLE IF NOT EXISTS purchase_orders (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         customer_id INTEGER NOT NULL,
