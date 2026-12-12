@@ -133,14 +133,6 @@ def review_payment(order_id, actor_id, approve, subscription_expires_at=None):
         raise ValueError("order_id must be a positive integer")
     if type(approve) is not bool:
         raise ValueError("approve must be a boolean")
-    expiry_text = None
-    if subscription_expires_at is not None:
-        if not isinstance(subscription_expires_at, datetime) or subscription_expires_at.tzinfo is None:
-            raise ValueError("subscription_expires_at must be a timezone-aware datetime")
-        expiry = subscription_expires_at.astimezone(timezone.utc)
-        if expiry <= datetime.now(timezone.utc):
-            raise ValueError("subscription expiry must be in the future")
-        expiry_text = expiry.isoformat(timespec="seconds")
     with get_connection() as connection:
         order = connection.execute(
             "SELECT customer_id, chat_id, status, duration_days FROM purchase_orders WHERE id=?",
@@ -200,32 +192,57 @@ def review_payment(order_id, actor_id, approve, subscription_expires_at=None):
             )
             for service in services:
                 current = connection.execute(
-                    "SELECT subscription_expires_at FROM group_service_access "
-                    "WHERE chat_id=? AND service=?",
+                    "SELECT entitlement_status, activation_mode, subscription_expires_at, test_expires_at "
+                    "FROM group_service_access WHERE chat_id=? AND service=?",
                     (order["chat_id"], service),
                 ).fetchone()
                 now = datetime.now(timezone.utc)
                 base_expiry = now
-                if current is not None and current["subscription_expires_at"]:
-                    previous_expiry = datetime.fromisoformat(
-                        current["subscription_expires_at"]
-                    )
-                    if previous_expiry.tzinfo is None:
-                        previous_expiry = previous_expiry.replace(tzinfo=timezone.utc)
-                    previous_expiry = previous_expiry.astimezone(timezone.utc)
-                    if previous_expiry > base_expiry:
-                        base_expiry = previous_expiry
+                activation_mode = "inactive"
+                test_expires_at = None
+                if current is not None:
+                    if current["subscription_expires_at"]:
+                        previous_expiry = datetime.fromisoformat(
+                            current["subscription_expires_at"]
+                        )
+                        if previous_expiry.tzinfo is None:
+                            previous_expiry = previous_expiry.replace(tzinfo=timezone.utc)
+                        previous_expiry = previous_expiry.astimezone(timezone.utc)
+                        if previous_expiry > base_expiry:
+                            base_expiry = previous_expiry
+                    if (
+                        current["entitlement_status"] == "approved"
+                        and current["activation_mode"] == "active"
+                        and current["subscription_expires_at"]
+                        and previous_expiry > now
+                    ):
+                        activation_mode = "active"
+                    elif (
+                        current["entitlement_status"] == "approved"
+                        and current["activation_mode"] == "test"
+                        and current["test_expires_at"]
+                    ):
+                        test_expiry = datetime.fromisoformat(current["test_expires_at"])
+                        if test_expiry.tzinfo is None:
+                            test_expiry = test_expiry.replace(tzinfo=timezone.utc)
+                        if test_expiry.astimezone(timezone.utc) > now:
+                            activation_mode = "test"
+                            test_expires_at = current["test_expires_at"]
                 service_expiry_text = (base_expiry + duration_delta).isoformat(timespec="seconds")
                 connection.execute(
                     "INSERT INTO group_service_access "
                     "(chat_id, service, entitlement_status, subscription_expires_at, "
                     "activation_mode, test_expires_at, approved_by, updated_by, updated_at) "
-                    "VALUES (?, ?, 'approved', ?, 'inactive', NULL, ?, ?, CURRENT_TIMESTAMP) "
+                    "VALUES (?, ?, 'approved', ?, ?, ?, ?, ?, CURRENT_TIMESTAMP) "
                     "ON CONFLICT(chat_id, service) DO UPDATE SET "
                     "entitlement_status='approved', subscription_expires_at=excluded.subscription_expires_at, "
+                    "activation_mode=excluded.activation_mode, test_expires_at=excluded.test_expires_at, "
                     "approved_by=excluded.approved_by, updated_by=excluded.updated_by, "
                     "updated_at=CURRENT_TIMESTAMP",
-                    (order["chat_id"], service, service_expiry_text, actor_id, actor_id),
+                    (
+                        order["chat_id"], service, service_expiry_text,
+                        activation_mode, test_expires_at, actor_id, actor_id,
+                    ),
                 )
                 connection.execute(
                     "INSERT INTO group_service_audit "
