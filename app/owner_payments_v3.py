@@ -66,6 +66,7 @@ def create_owner_payments_router():
                 chat_id=payment["chat_id"],
                 services=services,
                 plan_code=payment["plan_code"],
+                duration_days=payment.get("duration_days") or "نیازمند تعیین دستی",
                 amount_minor=payment["amount_minor"],
                 currency=payment["currency"],
                 note=note,
@@ -156,14 +157,15 @@ def create_owner_payments_router():
         if not _is_owner_private(message):
             return
         parts = (message.text or "").split()
-        if len(parts) != 3 or not parts[1].isdigit() or not parts[2].isdigit():
-            await message.answer("قالب صحیح: /approve ORDER_ID DAYS")
+        if len(parts) not in (2, 3) or not parts[1].isdigit() or (len(parts) == 3 and not parts[2].isdigit()):
+            await message.answer("قالب صحیح: /approve ORDER_ID [DAYS]")
             return
-        order_id, days = int(parts[1]), int(parts[2])
-        if not 1 <= days <= 3650:
+        order_id = int(parts[1])
+        days = int(parts[2]) if len(parts) == 3 else None
+        if days is not None and not 1 <= days <= 3650:
             await message.answer("مدت اشتراک باید بین ۱ تا ۳۶۵۰ روز باشد.")
             return
-        expiry = datetime.now(timezone.utc) + timedelta(days=days)
+        expiry = datetime.now(timezone.utc) + timedelta(days=days) if days is not None else None
         try:
             result = review_payment(order_id, OWNER_TELEGRAM_ID, True, expiry)
         except (OrderError, OrderAuthorizationError, ValueError) as exc:
