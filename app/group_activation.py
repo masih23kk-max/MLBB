@@ -119,7 +119,7 @@ async def handle_owner_activation_message(message):
                 deactivate_group_service(chat_id, service, actor_id)
             await message.answer("دسترسی {} در این گروه خاموش شد؛ تنظیمات و اطلاعات ذخیره‌شده باقی ماند.".format(" و ".join(_service_label(item) for item in services)))
     except EntitlementError as exc:
-        await message.answer("فعال‌سازی انجام نشد: {}".format(str(exc)))
+        await message.answer("عملیات انجام نشد: {}".format(str(exc)))
     except OwnerAuthorizationError:
         logger.warning("Rejected non-owner activation attempt in chat %s", chat_id)
         await message.answer("این فرمان فقط برای مالک اصلی سامانه مجاز است.")
