@@ -275,8 +275,11 @@ def review_payment(order_id, actor_id, approve, subscription_expires_at=None):
 def create_plan(actor_id, plan_code, title, duration_days, amount_minor, currency, services):
     """Create a priced catalog plan; only the configured owner can manage plans."""
     _require_owner(actor_id)
-    if not isinstance(plan_code, str) or not plan_code.strip() or len(plan_code) > 64:
-        raise ValueError("plan_code must contain 1-64 characters")
+    if not isinstance(plan_code, str):
+        raise ValueError("plan_code must contain 1-64 lowercase letters, digits, hyphens, or underscores")
+    plan_code = plan_code.strip().lower()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", plan_code):
+        raise ValueError("plan_code must contain 1-64 lowercase letters, digits, hyphens, or underscores")
     if not isinstance(title, str) or not title.strip() or len(title.strip()) > 100:
         raise ValueError("title must contain 1-100 characters")
     if type(duration_days) is not int or not 1 <= duration_days <= 3650:
