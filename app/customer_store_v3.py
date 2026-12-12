@@ -55,7 +55,7 @@ async def _verify_group_purchase_access(message, chat_id, services):
                     return False, "ابتدا ربات PLAYER را به همان گروه اضافه کن."
             finally:
                 await player_bot.session.close()
-    except TelegramAPIError:
+    except (TelegramAPIError, ValueError):
         logger.info("Unable to verify customer/group bot membership for %s", chat_id)
         return False, "دسترسی ربات به گروه تأیید نشد؛ شناسه گروه و حضور ربات‌ها را بررسی کن."
     return True, ""
