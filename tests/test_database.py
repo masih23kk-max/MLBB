@@ -36,6 +36,31 @@ class DatabaseTests(unittest.TestCase):
             "subscriptions",
         }.issubset(table_names))
 
+    def test_initialize_database_migrates_existing_purchase_orders(self):
+        with database.sqlite3.connect(str(database.DATABASE_PATH)) as connection:
+            connection.execute(
+                "CREATE TABLE groups (chat_id INTEGER PRIMARY KEY, title TEXT, "
+                "added_at TEXT DEFAULT CURRENT_TIMESTAMP)"
+            )
+            connection.execute(
+                "CREATE TABLE purchase_orders ("
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER NOT NULL, "
+                "chat_id INTEGER NOT NULL, plan_code TEXT NOT NULL, "
+                "amount_minor INTEGER NOT NULL, currency TEXT NOT NULL, "
+                "status TEXT NOT NULL DEFAULT 'pending_payment', reviewed_by INTEGER, "
+                "reviewed_at TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP, "
+                "updated_at TEXT DEFAULT CURRENT_TIMESTAMP, "
+                "FOREIGN KEY (chat_id) REFERENCES groups(chat_id))"
+            )
+        database.initialize_database()
+        with database.get_connection() as connection:
+            columns = {
+                row["name"] for row in connection.execute(
+                    "PRAGMA table_info(purchase_orders)"
+                ).fetchall()
+            }
+        self.assertIn("duration_days", columns)
+
     def test_initialize_database_is_safe_to_run_twice(self):
         database.initialize_database()
         database.initialize_database()
