@@ -83,6 +83,7 @@ def _read_player_media_http_proxy():
         or parsed.username is not None
         or parsed.password is not None
         or port is None
+        or not 1 <= port <= 65535
         or parsed.path not in ("", "/")
         or parsed.query
         or parsed.fragment
@@ -96,8 +97,13 @@ def _read_player_media_http_proxy():
         raise RuntimeError("PLAYER_MEDIA_HTTP_PROXY host must be a loopback IP address")
     if not address.is_loopback:
         raise RuntimeError("PLAYER_MEDIA_HTTP_PROXY host must be a loopback IP address")
-    host = "[{}]".format(address.compressed) if address.version == 6 else address.compressed
+    host = (
+        "[{}]".format(address.compressed)
+        if address.version == 6
+        else address.compressed
+    )
     return "http://{}:{}".format(host, port)
+
 
 def _read_owner_telegram_id():
     raw_value = os.getenv("OWNER_TELEGRAM_ID", "").strip()
