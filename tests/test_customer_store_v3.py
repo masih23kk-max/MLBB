@@ -49,7 +49,11 @@ class CustomerStoreRouterTests(unittest.TestCase):
             bot=SimpleNamespace(
                 get_chat_member=AsyncMock(side_effect=[
                     SimpleNamespace(status="administrator"),
-                    SimpleNamespace(status="member"),
+                    SimpleNamespace(
+                        status="administrator",
+                        can_delete_messages=True,
+                        can_restrict_members=True,
+                    ),
                 ]),
                 get_me=AsyncMock(return_value=SimpleNamespace(id=999)),
             ),
@@ -59,6 +63,27 @@ class CustomerStoreRouterTests(unittest.TestCase):
         )
         self.assertTrue(allowed)
         self.assertEqual(reason, "")
+
+    def test_guard_without_moderation_permissions_cannot_be_purchased(self):
+        message = SimpleNamespace(
+            from_user=SimpleNamespace(id=12345),
+            bot=SimpleNamespace(
+                get_chat_member=AsyncMock(side_effect=[
+                    SimpleNamespace(status="administrator"),
+                    SimpleNamespace(
+                        status="administrator",
+                        can_delete_messages=False,
+                        can_restrict_members=True,
+                    ),
+                ]),
+                get_me=AsyncMock(return_value=SimpleNamespace(id=999)),
+            ),
+        )
+        allowed, reason = asyncio.run(
+            self.module._verify_group_purchase_access(message, -100123, ("guard",))
+        )
+        self.assertFalse(allowed)
+        self.assertIn("حذف پیام", reason)
 
     def test_non_admin_cannot_create_group_order(self):
         message = SimpleNamespace(
