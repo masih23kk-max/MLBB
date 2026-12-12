@@ -19,6 +19,8 @@ def is_allowed_group(chat_id, service=None):
     The static allowlist remains as a rollback path until OWNER_TELEGRAM_ID is
     configured on deployment.
     """
+    if isinstance(chat_id, bool) or not isinstance(chat_id, int) or chat_id >= 0:
+        return False
     if OWNER_TELEGRAM_ID is None:
         return _is_allowed_group(chat_id, ALLOWED_GROUP_IDS, ALLOWED_GROUP_ID)
     if service in ("guard", "player"):
