@@ -85,7 +85,25 @@ jobs:
           python --version
           python -m pip --version
       - name: Run unit tests
-        run: python -m unittest discover -s tests -v
+        run: |
+          set -o pipefail
+          python -m unittest discover -s tests -v 2>&1 | tee unittest.log
+      - name: Explain isolated aiogram 3 coverage
+        if: always()
+        run: |
+          skipped=0
+          if [ -f unittest.log ]; then
+            skipped=$(grep -c '... skipped ' unittest.log || true)
+          fi
+          {
+            echo "### Compatibility test matrix"
+            echo
+            echo "- Python: `${{ matrix.python-version }}`"
+            echo "- Intentionally skipped in this legacy aiogram 2 environment: **${skipped}**"
+            echo "- Reason: GUARD/PLAYER aiogram 3 router, customer-store, owner-payment, and polling-lifecycle suites require aiogram 3."
+            echo "- Those suites are executed separately by the **aiogram 3 access adapter (Python 3.11)** job in this same workflow."
+            echo "- A skip here is not counted as a pass; check that isolated job's result for the corresponding coverage."
+          } >> "$GITHUB_STEP_SUMMARY"
 
   dependency-audit:
     name: production dependency security audit
