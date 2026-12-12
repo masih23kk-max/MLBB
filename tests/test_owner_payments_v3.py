@@ -3,10 +3,20 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from app import owner_payments_v3
+import aiogram
+
+
+@unittest.skipUnless(
+    aiogram.__version__.split(".", 1)[0] == "3",
+    "Owner payment router is tested in the isolated aiogram 3 job",
+)
 
 
 class OwnerPaymentsRouterTests(unittest.TestCase):
+    def setUp(self):
+        from app import owner_payments_v3
+        self.module = owner_payments_v3
+
     def make_message(self, chat_type="private", user_id=12345):
         return SimpleNamespace(
             chat=SimpleNamespace(type=chat_type),
@@ -15,19 +25,19 @@ class OwnerPaymentsRouterTests(unittest.TestCase):
 
     def test_only_configured_owner_in_private_chat_is_authorized(self):
         with patch.object(owner_payments_v3, "OWNER_TELEGRAM_ID", 12345):
-            self.assertTrue(owner_payments_v3._is_owner_private(self.make_message()))
+            self.assertTrue(self.module._is_owner_private(self.make_message()))
             self.assertFalse(
-                owner_payments_v3._is_owner_private(
+                self.module._is_owner_private(
                     self.make_message(user_id=12346)
                 )
             )
             self.assertFalse(
-                owner_payments_v3._is_owner_private(
+                self.module._is_owner_private(
                     self.make_message(chat_type="supergroup")
                 )
             )
             self.assertFalse(
-                owner_payments_v3._is_owner_private(
+                self.module._is_owner_private(
                     self.make_message(user_id=None)
                 )
             )
@@ -35,11 +45,11 @@ class OwnerPaymentsRouterTests(unittest.TestCase):
     def test_missing_owner_configuration_denies_all_commands(self):
         with patch.object(owner_payments_v3, "OWNER_TELEGRAM_ID", None):
             self.assertFalse(
-                owner_payments_v3._is_owner_private(self.make_message())
+                self.module._is_owner_private(self.make_message())
             )
 
     def test_router_registers_only_three_owner_commands(self):
-        router = owner_payments_v3.create_owner_payments_router()
+        router = self.module.create_owner_payments_router()
         commands = []
         for handler in router.message.handlers:
             commands.append(handler.callback.__name__)
