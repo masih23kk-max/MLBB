@@ -51,10 +51,6 @@ def create_owner_payments_router():
             services = "، ".join(payment["services"])
             note = payment.get("customer_note") or "بدون توضیح"
             duration_days = payment.get("duration_days")
-            approval_command = (
-                "/approve {}".format(payment["order_id"])
-                if duration_days else "/approve {} DAYS".format(payment["order_id"])
-            )
             caption = (
                 "سفارش: #{order_id}\n"
                 "مشتری: {customer_id}\n"
@@ -73,7 +69,6 @@ def create_owner_payments_router():
                 services=services,
                 plan_code=payment["plan_code"],
                 duration_days=duration_days or "نیازمند تعیین دستی",
-                approval_command=approval_command,
                 amount_minor=payment["amount_minor"],
                 currency=payment["currency"],
                 note=note,
