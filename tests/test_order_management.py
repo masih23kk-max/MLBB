@@ -69,6 +69,19 @@ class OrderManagementTests(unittest.TestCase):
         )
         self.assertEqual([r["service"] for r in services], ["guard"])
 
+    def test_duplicate_or_invalid_plan_codes_are_rejected(self):
+        orders.create_plan(
+            self.owner, "valid-plan", "پلن معتبر", 30, 5000, "IRT", ("guard",)
+        )
+        with self.assertRaises(orders.OrderError):
+            orders.create_plan(
+                self.owner, "valid-plan", "تکراری", 30, 6000, "IRT", ("guard",)
+            )
+        with self.assertRaises(ValueError):
+            orders.create_plan(
+                self.owner, "../invalid", "نامعتبر", 30, 6000, "IRT", ("guard",)
+            )
+
     def test_only_owner_can_manage_catalog_and_inactive_plan_cannot_be_bought(self):
         with self.assertRaises(orders.OrderAuthorizationError):
             orders.create_plan(
