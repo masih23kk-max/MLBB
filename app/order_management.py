@@ -148,17 +148,20 @@ def review_payment(order_id, actor_id, approve, subscription_expires_at=None):
         ).fetchone()
         if order is None:
             raise OrderError("Order does not exist.")
-        if approve and subscription_expires_at is None:
-            if order["duration_days"] is None:
-                raise ValueError("A subscription duration or explicit expiry is required for paid approval.")
-            subscription_expires_at = datetime.now(timezone.utc) + timedelta(days=order["duration_days"])
-        if subscription_expires_at is not None:
-            if not isinstance(subscription_expires_at, datetime) or subscription_expires_at.tzinfo is None:
-                raise ValueError("subscription_expires_at must be a timezone-aware datetime")
-            expiry = subscription_expires_at.astimezone(timezone.utc)
-            if expiry <= datetime.now(timezone.utc):
-                raise ValueError("subscription expiry must be in the future")
-            expiry_text = expiry.isoformat(timespec="seconds")
+        duration_delta = None
+        if approve:
+            if subscription_expires_at is None:
+                if order["duration_days"] is None:
+                    raise ValueError("A subscription duration or explicit expiry is required for paid approval.")
+                duration_delta = timedelta(days=order["duration_days"])
+            else:
+                if not isinstance(subscription_expires_at, datetime) or subscription_expires_at.tzinfo is None:
+                    raise ValueError("subscription_expires_at must be a timezone-aware datetime")
+                requested_expiry = subscription_expires_at.astimezone(timezone.utc)
+                now = datetime.now(timezone.utc)
+                if requested_expiry <= now:
+                    raise ValueError("subscription expiry must be in the future")
+                duration_delta = requested_expiry - now
         if order["status"] != "submitted":
             raise OrderError("Only submitted payments can be reviewed.")
         payment = connection.execute(
@@ -196,6 +199,23 @@ def review_payment(order_id, actor_id, approve, subscription_expires_at=None):
                 (order["chat_id"],),
             )
             for service in services:
+                current = connection.execute(
+                    "SELECT subscription_expires_at FROM group_service_access "
+                    "WHERE chat_id=? AND service=?",
+                    (order["chat_id"], service),
+                ).fetchone()
+                now = datetime.now(timezone.utc)
+                base_expiry = now
+                if current is not None and current["subscription_expires_at"]:
+                    previous_expiry = datetime.fromisoformat(
+                        current["subscription_expires_at"]
+                    )
+                    if previous_expiry.tzinfo is None:
+                        previous_expiry = previous_expiry.replace(tzinfo=timezone.utc)
+                    previous_expiry = previous_expiry.astimezone(timezone.utc)
+                    if previous_expiry > base_expiry:
+                        base_expiry = previous_expiry
+                service_expiry_text = (base_expiry + duration_delta).isoformat(timespec="seconds")
                 connection.execute(
                     "INSERT INTO group_service_access "
                     "(chat_id, service, entitlement_status, subscription_expires_at, "
@@ -205,7 +225,7 @@ def review_payment(order_id, actor_id, approve, subscription_expires_at=None):
                     "entitlement_status='approved', subscription_expires_at=excluded.subscription_expires_at, "
                     "approved_by=excluded.approved_by, updated_by=excluded.updated_by, "
                     "updated_at=CURRENT_TIMESTAMP",
-                    (order["chat_id"], service, expiry_text, actor_id, actor_id),
+                    (order["chat_id"], service, service_expiry_text, actor_id, actor_id),
                 )
                 connection.execute(
                     "INSERT INTO group_service_audit "
@@ -223,7 +243,10 @@ def review_payment(order_id, actor_id, approve, subscription_expires_at=None):
                 )
     return {
         "order_id": order_id, "status": status, "chat_id": order["chat_id"],
-        "services": services, "duration_days": order["duration_days"],
+        "services": services,
+        "duration_days": order["duration_days"] or (
+            int(duration_delta.total_seconds() / 86400 + 0.5) if duration_delta else None
+        ),
     }
 
 
