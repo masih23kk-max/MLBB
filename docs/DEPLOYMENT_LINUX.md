@@ -50,6 +50,7 @@ live under `/var/lib/mlbb`, a systemd-managed state directory with mode 0700.
    - `PLAYER_API_HASH`
    - `DATABASE_PATH=/var/lib/mlbb/mlbb.sqlite3`
    - `PLAYER_SESSION_PATH=/var/lib/mlbb/mlbb_player`
+   - Optional `PLAYER_MEDIA_HTTP_PROXY=http://127.0.0.1:PORT` only after a local policy proxy is installed and its egress controls are tested. This only configures FFmpeg to use the proxy; it does not block direct egress or complete the SSRF control.
 
    Never place real credentials in the repository or send them in chat.
    Do not configure observer credentials on production services.
