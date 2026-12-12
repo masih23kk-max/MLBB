@@ -174,26 +174,39 @@ def activate_group_service(chat_id, service, actor_id, mode="active",
     return {"mode": mode, "test_expires_at": test_expiry}
 
 
-def deactivate_group_service(chat_id, service, actor_id):
-    """Turn off one service without deleting its entitlement or group settings."""
+def deactivate_group_services(chat_id, services, actor_id):
+    """Atomically turn off selected services without deleting group settings."""
     _require_owner(actor_id)
     _validate_chat_id(chat_id)
-    _validate_service(service)
+    services = tuple(services)
+    if not services or len(set(services)) != len(services):
+        raise ValueError("at least one unique service is required")
+    for service in services:
+        _validate_service(service)
     with get_connection() as connection:
-        row = connection.execute(
-            "SELECT 1 FROM group_service_access WHERE chat_id=? AND service=?",
-            (chat_id, service),
-        ).fetchone()
-        if row is None:
-            raise EntitlementError("No entitlement exists for this group/service.")
-        connection.execute(
-            "UPDATE group_service_access SET activation_mode='inactive', "
-            "test_expires_at=NULL, updated_by=?, updated_at=CURRENT_TIMESTAMP "
-            "WHERE chat_id=? AND service=?",
-            (actor_id, chat_id, service),
-        )
-        _audit(connection, chat_id, service, actor_id, "service_deactivated")
+        # Validate the complete set before changing any row. A combined off
+        # command must never leave one service active if the other is missing.
+        for service in services:
+            row = connection.execute(
+                "SELECT 1 FROM group_service_access WHERE chat_id=? AND service=?",
+                (chat_id, service),
+            ).fetchone()
+            if row is None:
+                raise EntitlementError("No entitlement exists for this group/service.")
+        for service in services:
+            connection.execute(
+                "UPDATE group_service_access SET activation_mode='inactive', "
+                "test_expires_at=NULL, updated_by=?, updated_at=CURRENT_TIMESTAMP "
+                "WHERE chat_id=? AND service=?",
+                (actor_id, chat_id, service),
+            )
+            _audit(connection, chat_id, service, actor_id, "service_deactivated")
     return True
+
+
+def deactivate_group_service(chat_id, service, actor_id):
+    """Turn off one service without deleting its entitlement or group settings."""
+    return deactivate_group_services(chat_id, (service,), actor_id)
 
 
 def is_group_service_active(chat_id, service, now=None):
