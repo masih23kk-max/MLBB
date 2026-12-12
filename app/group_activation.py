@@ -1,6 +1,6 @@
 """Owner-only Telegram group activation command handling."""
 import logging
-from app.config import OWNER_TELEGRAM_ID
+from app.config import GUARD_BOT_TOKEN, OWNER_TELEGRAM_ID, PLAYER_BOT_TOKEN
 from app.group_entitlements import (
     OwnerAuthorizationError, EntitlementError, activate_group_service,
     activate_group_services, deactivate_group_service, get_test_duration,
@@ -26,6 +26,58 @@ class OwnerActivationFilter:
             and is_owner(getattr(sender, "id", None))
             and _is_activation_candidate(getattr(message, "text", None)))
 
+async def _verify_service_bot_access(message, services):
+    """Verify every selected bot is present with the permissions its service needs."""
+    tokens = {"guard": GUARD_BOT_TOKEN, "player": PLAYER_BOT_TOKEN}
+    for service in services:
+        token = (tokens[service] or "").strip()
+        if not token:
+            raise EntitlementError("{} bot token is not configured.".format(_service_label(service)))
+        client = message.bot
+        created = False
+        try:
+            current_identity = await message.bot.get_me()
+            if getattr(current_identity, "id", None) is None:
+                raise EntitlementError("Could not verify the current Telegram bot identity.")
+            if token != getattr(message.bot, "token", None):
+                from aiogram import Bot
+                client = Bot(token=token)
+                created = True
+                identity = await client.get_me()
+            else:
+                identity = current_identity
+            member = await client.get_chat_member(message.chat.id, identity.id)
+            status = getattr(member, "status", None)
+            if service == "guard":
+                if status == "creator":
+                    continue
+                if status != "administrator":
+                    raise EntitlementError("ربات گارد باید مدیر گروه باشد.")
+                missing = [
+                    permission for permission in ("can_delete_messages", "can_restrict_members")
+                    if getattr(member, permission, False) is not True
+                ]
+                if missing:
+                    raise EntitlementError(
+                        "مجوزهای لازم گارد در گروه کامل نیست: {}.".format(", ".join(missing))
+                    )
+            elif status not in ("member", "administrator", "creator"):
+                raise EntitlementError("ربات پلیر باید عضو فعال گروه باشد.")
+        except EntitlementError:
+            raise
+        except Exception as exc:
+            logger.warning("Could not verify %s bot access in chat %s: %s", service, message.chat.id, exc)
+            raise EntitlementError(
+                "عضویت یا دسترسی ربات {} در این گروه قابل تأیید نیست.".format(_service_label(service))
+            ) from exc
+        finally:
+            if created:
+                try:
+                    await client.session.close()
+                except Exception:
+                    logger.exception("Could not close temporary %s bot session", service)
+
+
 async def handle_owner_activation_message(message):
     """Execute one parsed owner command scoped to the current group."""
     chat_id, actor_id = message.chat.id, message.from_user.id
@@ -42,6 +94,7 @@ async def handle_owner_activation_message(message):
             return
         if action in ("activate", "activate_both"):
             services = ("guard", "player") if action == "activate_both" else (service,)
+            await _verify_service_bot_access(message, services)
             duration = get_test_duration(chat_id) if value == "test" else None
             if action == "activate_both":
                 activate_group_services(chat_id, services, actor_id, mode=value, test_duration_seconds=duration)
