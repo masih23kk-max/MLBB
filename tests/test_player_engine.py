@@ -2,7 +2,7 @@
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
-from app import group_access_common
+from app import config, group_access_common
 from app.player_engine import (
     PlayerEngineUnavailable,
     create_engine,
@@ -88,6 +88,63 @@ class PlayerEngineTests(unittest.IsolatedAsyncioTestCase):
         ):
             with self.assertRaisesRegex(ValueError, "chat_id must be an integer"):
                 await play_source(Mock(), "not-an-id", "https://example.test/audio.mp3")
+
+
+    async def test_proxy_mode_builds_audio_media_stream_with_ffmpeg_proxy(self):
+        engine = Mock()
+        engine.play = AsyncMock(return_value="playing")
+        fake_types = Mock()
+        fake_types.AudioQuality.HIGH = "audio-high"
+        fake_types.MediaStream.return_value = "media-stream"
+        with patch.object(config, "PLAYER_MEDIA_HTTP_PROXY", "http://127.0.0.1:3128"), patch.dict(
+            "sys.modules", {"pytgcalls": Mock(), "pytgcalls.types": fake_types}
+        ), patch.object(group_access_common, "ALLOWED_GROUP_ID", -100123), patch.object(
+            group_access_common, "ALLOWED_GROUP_IDS", frozenset()
+        ):
+            result = await play_source(
+                engine, -100123, "https://example.test/audio.mp3", "audio"
+            )
+        self.assertEqual(result, "playing")
+        fake_types.MediaStream.assert_called_once_with(
+            "https://example.test/audio.mp3",
+            "audio-high",
+            ffmpeg_parameters="-http_proxy http://127.0.0.1:3128",
+        )
+        engine.play.assert_awaited_once_with(-100123, "media-stream")
+
+    async def test_proxy_mode_builds_video_media_stream_with_video_quality(self):
+        engine = Mock()
+        engine.play = AsyncMock(return_value="playing")
+        fake_types = Mock()
+        fake_types.AudioQuality.HIGH = "audio-high"
+        fake_types.VideoQuality.HD_720p = "video-720p"
+        fake_types.MediaStream.return_value = "video-stream"
+        with patch.object(config, "PLAYER_MEDIA_HTTP_PROXY", "http://127.0.0.1:3128"), patch.dict(
+            "sys.modules", {"pytgcalls": Mock(), "pytgcalls.types": fake_types}
+        ), patch.object(group_access_common, "ALLOWED_GROUP_ID", -100123), patch.object(
+            group_access_common, "ALLOWED_GROUP_IDS", frozenset()
+        ):
+            result = await play_source(
+                engine, -100123, "https://example.test/video.mp4", "video"
+            )
+        self.assertEqual(result, "playing")
+        fake_types.MediaStream.assert_called_once_with(
+            "https://example.test/video.mp4",
+            "audio-high",
+            "video-720p",
+            ffmpeg_parameters="-http_proxy http://127.0.0.1:3128",
+        )
+        engine.play.assert_awaited_once_with(-100123, "video-stream")
+
+    async def test_proxy_mode_requires_media_type(self):
+        engine = Mock()
+        engine.play = AsyncMock()
+        with patch.object(config, "PLAYER_MEDIA_HTTP_PROXY", "http://127.0.0.1:3128"), patch.object(
+            group_access_common, "ALLOWED_GROUP_ID", -100123
+        ), patch.object(group_access_common, "ALLOWED_GROUP_IDS", frozenset()):
+            with self.assertRaisesRegex(ValueError, "media_type must be audio or video"):
+                await play_source(engine, -100123, "https://example.test/audio.mp3")
+        engine.play.assert_not_awaited()
 
 
 if __name__ == "__main__":
