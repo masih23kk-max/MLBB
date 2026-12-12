@@ -45,7 +45,7 @@ live under `/var/lib/mlbb`, a systemd-managed state directory with mode 0700.
 
    - `GUARD_BOT_TOKEN`
    - `PLAYER_BOT_TOKEN`
-   - `ALLOWED_GROUP_IDS` (comma-separated negative Telegram group IDs)
+   - `OWNER_TELEGRAM_ID` (the sole owner's numeric Telegram user ID; required for owner-controlled activation)
    - `PLAYER_API_ID`
    - `PLAYER_API_HASH`
    - `DATABASE_PATH=/var/lib/mlbb/mlbb.sqlite3`
@@ -53,6 +53,12 @@ live under `/var/lib/mlbb`, a systemd-managed state directory with mode 0700.
 
    Never place real credentials in the repository or send them in chat.
    Do not configure observer credentials on production services.
+
+   With `OWNER_TELEGRAM_ID` set, a newly added bot remains inactive in every
+   group until the owner approves that group's GUARD/PLAYER entitlement in the
+   shared database and activates it with the Persian owner commands. The legacy
+   `ALLOWED_GROUP_IDS` list is used only when owner mode is not configured; do
+   not use it as a substitute for purchase approval.
 
 6. Before enabling any bot service, run the non-destructive Telegram preflight.
    Load the protected environment file into the current shell, then execute the
