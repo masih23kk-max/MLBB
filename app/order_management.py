@@ -3,7 +3,7 @@
 The module stores Telegram file IDs rather than downloading customer receipts.
 Payment approval and entitlement creation happen in one SQLite transaction.
 """
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from app.config import OWNER_TELEGRAM_ID
 from app.database import get_connection
@@ -151,9 +151,7 @@ def review_payment(order_id, actor_id, approve, subscription_expires_at=None):
         if approve and subscription_expires_at is None:
             if order["duration_days"] is None:
                 raise ValueError("A subscription duration or explicit expiry is required for paid approval.")
-            subscription_expires_at = datetime.now(timezone.utc) + __import__(
-                "datetime"
-            ).timedelta(days=order["duration_days"])
+            subscription_expires_at = datetime.now(timezone.utc) + timedelta(days=order["duration_days"])
         if subscription_expires_at is not None:
             if not isinstance(subscription_expires_at, datetime) or subscription_expires_at.tzinfo is None:
                 raise ValueError("subscription_expires_at must be a timezone-aware datetime")
@@ -223,7 +221,10 @@ def review_payment(order_id, actor_id, approve, subscription_expires_at=None):
                     "VALUES (?, ?, ?, 'payment_rejected', ?)",
                     (order["chat_id"], service, actor_id, "order_id=%s" % order_id),
                 )
-    return {"order_id": order_id, "status": status, "chat_id": order["chat_id"], "services": services}
+    return {
+        "order_id": order_id, "status": status, "chat_id": order["chat_id"],
+        "services": services, "duration_days": order["duration_days"],
+    }
 
 
 def create_plan(actor_id, plan_code, title, duration_days, amount_minor, currency, services):
