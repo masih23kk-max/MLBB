@@ -342,7 +342,7 @@ def create_order_from_plan(customer_id, chat_id, plan_code):
     normalized_code = plan_code.strip().lower()
     with get_connection() as connection:
         plan = connection.execute(
-            "SELECT plan_code, amount_minor, currency FROM plan_catalog "
+            "SELECT plan_code, duration_days, amount_minor, currency FROM plan_catalog "
             "WHERE plan_code=? AND is_active=1",
             (normalized_code,),
         ).fetchone()
