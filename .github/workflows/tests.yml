@@ -105,6 +105,21 @@ jobs:
             echo "- A skip here is not counted as a pass; check that isolated job's result for the corresponding coverage."
           } >> "$GITHUB_STEP_SUMMARY"
 
+
+  media-proxy-config:
+    name: media proxy configuration audit
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Install Squid parser
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes squid
+      - name: Parse MLBB media proxy configuration
+        run: sudo squid -k parse -f "$GITHUB_WORKSPACE/deploy/squid/mlbb-media.conf"
+
   dependency-audit:
     name: production dependency security audit
     runs-on: ubuntu-22.04
