@@ -24,6 +24,13 @@ MLBB is a multi-group Telegram bot project with two independent bots sharing a c
 - The base `requirements.txt` remains compatible with the older GUARD runtime. Live-call support is optional and isolated in `requirements-player.txt`, `app/player_engine.py`, and `app/player_service.py`; it requires Python 3.10+ and a supported host. Windows 7 cannot run this live-call dependency stack, so use a supported Linux server or a newer Windows machine.
 - GUARD is an early MVP, not a complete anti-spam/security product. Test it in a private group before using it in a live community.
 
+## Purchase approval foundation (backend only)
+
+- `app/order_management.py` provides the first shared-core purchase workflow: create a group-scoped order for GUARD, PLAYER, or both; attach a Telegram receipt `file_id`; list submitted receipts for the configured owner; and approve or reject a payment.
+- Payment approval and entitlement creation occur in one SQLite transaction. Approval grants only the services listed on that order, records the owner and audit event, and leaves each service inactive until the owner separately sends the activation command in that group. Paid approval requires an explicit future subscription expiry; it cannot silently create an unlimited subscription.
+- Receipt storage keeps Telegram's file identifier, not a public receipt URL or downloaded image. The owner review queue includes customer ID, group ID, order amount/currency, services, and receipt reference.
+- **Not yet connected:** customer-facing order creation/receipt submission screens, the owner web panel, payment-provider/card reconciliation, and Telegram message handlers that call these backend functions. The owner must independently verify that the customer controls/is an administrator of the submitted group before approving; the backend order record alone does not prove group ownership. Do not treat this backend foundation as a usable storefront yet.
+
 ## Requirements and setup
 
 - Python 3.8+ for the base GUARD and queue-management runtime. Optional live streaming requires Python 3.10+ on a supported operating system. Python 3.10 requires Windows 8.1 or newer; Windows 7 must stay on Python 3.8, so run the live-call engine on a supported Linux server or a newer Windows machine.
