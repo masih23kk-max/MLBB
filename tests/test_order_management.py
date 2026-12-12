@@ -95,6 +95,33 @@ class OrderManagementTests(unittest.TestCase):
             ).fetchall()
         self.assertEqual([tuple(r) for r in row], [("guard", "approved", "inactive")])
 
+    def test_renewal_preserves_active_state_and_other_service(self):
+        first_order = self.make_submitted_order(("guard",))
+        orders.review_payment(first_order, self.owner, True, self.future_expiry())
+        with database.get_connection() as db:
+            db.execute(
+                "UPDATE group_service_access SET activation_mode='active' "
+                "WHERE chat_id=? AND service='guard'", (self.chat,)
+            )
+            db.execute(
+                "INSERT INTO group_service_access "
+                "(chat_id, service, entitlement_status, subscription_expires_at, "
+                "activation_mode, test_expires_at, approved_by, updated_by) "
+                "VALUES (?, 'player', 'approved', ?, 'active', NULL, ?, ?)",
+                (self.chat, self.future_expiry().isoformat(), self.owner, self.owner),
+            )
+        renewal = self.make_submitted_order(("guard",))
+        orders.review_payment(renewal, self.owner, True, self.future_expiry())
+        with database.get_connection() as db:
+            rows = db.execute(
+                "SELECT service, activation_mode FROM group_service_access "
+                "WHERE chat_id=? ORDER BY service", (self.chat,)
+            ).fetchall()
+        self.assertEqual(
+            [tuple(row) for row in rows],
+            [("guard", "active"), ("player", "active")],
+        )
+
     def test_rejection_does_not_grant_entitlement(self):
         order_id = self.make_submitted_order(("player",))
         orders.review_payment(order_id, self.owner, False)
