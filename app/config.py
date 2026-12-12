@@ -62,6 +62,22 @@ ALLOWED_GROUP_ID = (
 
 GUARD_BOT_TOKEN = os.getenv("GUARD_BOT_TOKEN", "").strip()
 PLAYER_BOT_TOKEN = os.getenv("PLAYER_BOT_TOKEN", "").strip()
+
+def _read_owner_telegram_id():
+    raw_value = os.getenv("OWNER_TELEGRAM_ID", "").strip()
+    if not raw_value:
+        return None
+    try:
+        value = int(raw_value)
+    except ValueError:
+        raise RuntimeError("OWNER_TELEGRAM_ID must be a numeric Telegram user ID")
+    if value <= 0:
+        raise RuntimeError("OWNER_TELEGRAM_ID must be a positive Telegram user ID")
+    return value
+
+
+# Missing owner identity disables all owner-only management actions.
+OWNER_TELEGRAM_ID = _read_owner_telegram_id()
 DATABASE_PATH = _resolve_database_path(
     os.getenv("DATABASE_PATH", "data/mlbb.sqlite3")
 )

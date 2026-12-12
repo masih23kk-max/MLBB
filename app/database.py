@@ -155,6 +155,41 @@ def initialize_database():
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
 
+    CREATE TABLE IF NOT EXISTS group_service_access (
+        chat_id INTEGER NOT NULL,
+        service TEXT NOT NULL CHECK (service IN ('guard', 'player')),
+        entitlement_status TEXT NOT NULL DEFAULT 'pending'
+            CHECK (entitlement_status IN ('pending', 'approved', 'revoked')),
+        subscription_expires_at TEXT,
+        activation_mode TEXT NOT NULL DEFAULT 'inactive'
+            CHECK (activation_mode IN ('inactive', 'active', 'test')),
+        test_expires_at TEXT,
+        approved_by INTEGER,
+        updated_by INTEGER,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (chat_id, service),
+        FOREIGN KEY (chat_id) REFERENCES groups(chat_id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS group_service_audit (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        chat_id INTEGER NOT NULL,
+        service TEXT NOT NULL CHECK (service IN ('guard', 'player')),
+        actor_id INTEGER NOT NULL,
+        action TEXT NOT NULL,
+        mode TEXT,
+        duration_seconds INTEGER,
+        details TEXT,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (chat_id) REFERENCES groups(chat_id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_group_service_access_expiry
+        ON group_service_access(activation_mode, subscription_expires_at, test_expires_at);
+    CREATE INDEX IF NOT EXISTS idx_group_service_audit_group
+        ON group_service_audit(chat_id, id);
+
     CREATE TABLE IF NOT EXISTS playback_queue (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         chat_id INTEGER NOT NULL,
