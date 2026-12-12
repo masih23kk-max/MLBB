@@ -218,7 +218,7 @@ class TelegramPreflightTests(unittest.TestCase):
             )
         self.assertFalse(result)
         factory.assert_not_called()
-        self.assertIn("ALLOWED_GROUP_IDS is empty", output[0])
+        self.assertIn("OWNER_TELEGRAM_ID or ALLOWED_GROUP_IDS", output[0])
 
     def test_session_close_failure_marks_preflight_failed(self):
         guard = self.make_bot(1001, status="administrator")
