@@ -5,6 +5,7 @@ from app.group_entitlements import (
     OwnerAuthorizationError, EntitlementError, activate_group_service,
     activate_group_services, deactivate_group_service, get_test_duration,
     is_owner, parse_owner_activation_command, set_test_duration,
+    claim_owner_command,
 )
 logger = logging.getLogger(__name__)
 
@@ -88,6 +89,10 @@ async def handle_owner_activation_message(message):
         if parsed is None:
             return
         action, service, value = parsed
+        message_id = getattr(message, "message_id", None)
+        if isinstance(message_id, int) and not isinstance(message_id, bool):
+            if not claim_owner_command(chat_id, message_id, actor_id, message.text):
+                return
         if action == "set_test_duration":
             set_test_duration(chat_id, actor_id, value)
             await message.answer("مدت تست این گروه روی {} تنظیم شد. اکنون فرمان تست سرویس را بفرست.".format(_format_duration(value)))
