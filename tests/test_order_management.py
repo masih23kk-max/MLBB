@@ -56,7 +56,7 @@ class OrderManagementTests(unittest.TestCase):
         )
         with database.get_connection() as db:
             row = db.execute(
-                "SELECT amount_minor, currency, plan_code FROM purchase_orders WHERE id=?",
+                "SELECT amount_minor, currency, plan_code, duration_days FROM purchase_orders WHERE id=?",
                 (order_id,),
             ).fetchone()
             services = db.execute(
@@ -64,8 +64,8 @@ class OrderManagementTests(unittest.TestCase):
                 (order_id,),
             ).fetchall()
         self.assertEqual(
-            (row["amount_minor"], row["currency"], row["plan_code"]),
-            (750000, "IRT", "guard-month"),
+            (row["amount_minor"], row["currency"], row["plan_code"], row["duration_days"]),
+            (750000, "IRT", "guard-month", 30),
         )
         self.assertEqual([r["service"] for r in services], ["guard"])
 
