@@ -98,7 +98,7 @@ jobs:
           {
             echo "### Compatibility test matrix"
             echo
-            echo "- Python: `${{ matrix.python-version }}`"
+            echo "- Python: ${{ matrix.python-version }}"
             echo "- Intentionally skipped in this legacy aiogram 2 environment: **${skipped}**"
             echo "- Reason: GUARD/PLAYER aiogram 3 router, customer-store, owner-payment, and polling-lifecycle suites require aiogram 3."
             echo "- Those suites are executed separately by the **aiogram 3 access adapter (Python 3.11)** job in this same workflow."
