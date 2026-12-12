@@ -74,12 +74,16 @@ live under `/var/lib/mlbb`, a systemd-managed state directory with mode 0700.
    exit "$result"
    ```
 
-   It verifies both bot identities, group membership, and GUARD delete/restrict
-   permissions. It does not validate `PLAYER_API_ID` / `PLAYER_API_HASH`, create
-   or authorize the Telethon session, or prove that the native PyTgCalls runtime
-   can join a real group call. Those checks belong to the separate live-call
-   acceptance stage below. It sends no messages and changes no Telegram
-   settings. Do not proceed if it reports a failure.
+   It always verifies both bot identities. When `ALLOWED_GROUP_IDS` is
+   populated, it also checks those groups' membership and GUARD delete/restrict
+   permissions. In owner-controlled mode with no preconfigured group list, it
+   defers group permission checks until the owner activates each group; the
+   activation command checks the selected bot memberships and GUARD rights
+   before enabling access. It does not validate `PLAYER_API_ID` /
+   `PLAYER_API_HASH`, create or authorize the Telethon session, or prove that
+   the native PyTgCalls runtime can join a real group call. Those checks belong
+   to the separate live-call acceptance stage below. It sends no messages and
+   changes no Telegram settings. Do not proceed if it reports a failure.
 
 7. Copy the three unit files from `deploy/systemd/` into
    `/etc/systemd/system/`, then reload systemd:
