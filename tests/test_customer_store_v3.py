@@ -99,6 +99,23 @@ class CustomerStoreRouterTests(unittest.TestCase):
         self.assertFalse(allowed)
         self.assertIn("مدیر گروه", reason)
 
+    def test_buy_rejects_malformed_negative_group_id(self):
+        router = self.module.create_customer_store_router()
+        handler = next(
+            item.callback for item in router.message.handlers
+            if item.callback.__name__ == "buy_plan"
+        )
+        message = SimpleNamespace(
+            chat=SimpleNamespace(type="private"),
+            from_user=SimpleNamespace(id=12345, is_bot=False),
+            text="/buy guard-month --100",
+            answer=AsyncMock(),
+        )
+        asyncio.run(handler(message))
+        message.answer.assert_awaited_once_with(
+            "شناسه گروه باید عددی و منفی باشد."
+        )
+
     def test_router_registers_private_customer_workflows(self):
         router = self.module.create_customer_store_router()
         callbacks = [handler.callback.__name__ for handler in router.message.handlers]
