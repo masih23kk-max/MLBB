@@ -189,6 +189,29 @@ class AllowedGroupMiddlewareV3Tests(unittest.TestCase):
         self.assertIsNone(result)
         self.assertEqual(called, [])
 
+    def test_customer_private_store_commands_are_allowed(self):
+        customer = SimpleNamespace(id=123456789, is_bot=False)
+        private = SimpleNamespace(id=123456789, type="private")
+        message = SimpleNamespace(
+            chat=private, from_user=customer, sender_chat=None, text="/plans"
+        )
+        update = self.make_update(message=message)
+        with patch.object(group_access_v3, "OWNER_TELEGRAM_ID", 987654321):
+            result, called = self.invoke(update)
+        self.assertEqual(result, "handled")
+        self.assertEqual(len(called), 1)
+
+    def test_customer_store_commands_are_not_allowed_in_groups(self):
+        customer = SimpleNamespace(id=123456789, is_bot=False)
+        message = SimpleNamespace(
+            chat=self.denied, from_user=customer, sender_chat=None, text="/plans"
+        )
+        update = self.make_update(message=message)
+        with patch.object(group_access_v3, "OWNER_TELEGRAM_ID", 987654321):
+            result, called = self.invoke(update)
+        self.assertIsNone(result)
+        self.assertEqual(called, [])
+
     def test_allowlist_rejects_bool_and_non_integer_chat_ids(self):
         self.assertFalse(group_access_v3.is_allowed_group(True))
         self.assertFalse(group_access_v3.is_allowed_group("-1001234567890"))
