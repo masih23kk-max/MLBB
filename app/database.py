@@ -313,3 +313,14 @@ def initialize_database():
     """
     with get_connection() as connection:
         _execute_schema(connection, schema)
+        # Additive migration for databases created before catalog-backed orders.
+        order_columns = {
+            row["name"] for row in connection.execute(
+                "PRAGMA table_info(purchase_orders)"
+            ).fetchall()
+        }
+        if "duration_days" not in order_columns:
+            connection.execute(
+                "ALTER TABLE purchase_orders ADD COLUMN duration_days "
+                "INTEGER CHECK (duration_days BETWEEN 1 AND 3650)"
+            )
