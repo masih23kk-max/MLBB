@@ -99,7 +99,7 @@ class AllowedGroupMiddleware:
             and sender is not None
             and getattr(sender, "is_bot", False) is False
             and str(text or "").split(maxsplit=1)[0].split("@", 1)[0].lower()
-            in ("/plans", "/buy", "/receipt")
+            in ("/plans", "/buy", "/receipt", "/orders", "/cancel")
         )
         try:
             group_authorized = is_allowed_group(chat_id, self.service)
