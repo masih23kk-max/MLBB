@@ -56,9 +56,10 @@ def create_owner_payments_router():
                 "گروه: {chat_id}\n"
                 "سرویس‌ها: {services}\n"
                 "پلن: {plan_code}\n"
+                "مدت پلن: {duration_days} روز\n"
                 "مبلغ ثبت‌شده: {amount_minor} {currency}\n"
                 "توضیح مشتری: {note}\n\n"
-                "تأیید: /approve {order_id} DAYS\n"
+                "تأیید: /approve {order_id} (مدت پلن)\n"
                 "رد: /reject {order_id}"
             ).format(
                 order_id=payment["order_id"],
