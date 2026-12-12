@@ -7,7 +7,7 @@ Telegram state.
 import asyncio
 import logging
 
-from app.config import ALLOWED_GROUP_IDS, GUARD_BOT_TOKEN, PLAYER_BOT_TOKEN
+from app.config import ALLOWED_GROUP_IDS, GUARD_BOT_TOKEN, OWNER_TELEGRAM_ID, PLAYER_BOT_TOKEN
 
 logger = logging.getLogger(__name__)
 
@@ -49,9 +49,11 @@ async def run_preflight(bot_factory=None, emit=print):
     if tokens["GUARD"] == tokens["PLAYER"]:
         emit("FAIL: GUARD and PLAYER must use separate bot tokens.")
         return False
-    if not ALLOWED_GROUP_IDS:
-        emit("FAIL: ALLOWED_GROUP_IDS is empty.")
+    if not ALLOWED_GROUP_IDS and OWNER_TELEGRAM_ID is None:
+        emit("FAIL: configure OWNER_TELEGRAM_ID or ALLOWED_GROUP_IDS.")
         return False
+    if not ALLOWED_GROUP_IDS and OWNER_TELEGRAM_ID is not None:
+        emit("INFO: owner-controlled mode; group membership/permissions are checked when the owner activates each group.")
 
     if bot_factory is None:
         from aiogram import Bot
