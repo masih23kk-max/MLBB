@@ -15,6 +15,22 @@ Upstream references:
 
 The references above describe upstream sources, not a verified guarantee for the exact `py-tgcalls==3.0.1` and native FFmpeg/NTgCalls build installed on a future VPS. Verify the pinned package and actual host binaries before relying on any option.
 
+## Initial Squid policy template
+
+The repository now includes `deploy/squid/mlbb-media.conf`. It binds only to
+`127.0.0.1:3128`, allows proxy clients from loopback only, limits proxy ports
+to HTTP 80 and HTTPS CONNECT 443, and denies a broad set of IPv4/IPv6
+non-public and special-use destination ranges before allowing a request.
+It disables media caching. A regression test checks the loopback bind,
+destination ranges, and deny-before-allow ordering.
+
+This is a policy template, not an installed service or a verified security
+boundary. It has not yet been parsed by the target distribution's Squid
+binary. Squid's `dst` ACL performs destination-IP lookups; the exact installed
+Squid version's DNS cache and connect behavior must be tested under DNS
+rebinding before claiming connection-time address pinning. Do not assume that
+a textual ACL alone proves there is no lookup/connect race.
+
 ## Candidate architecture to validate
 
 1. Keep Telegram polling and the Telethon/NTgCalls voice-call connection on the PLAYER control/runtime service.
@@ -29,12 +45,13 @@ A proxy alone is not a security boundary if FFmpeg can bypass it. A DNS prefligh
 
 ## Required verification before VPS enablement
 
-- Inspect the exact installed PyTgCalls 3.0.1 source and native FFmpeg build; verify how `ffmpeg_parameters` is applied to both `ffprobe` and `ffmpeg`. The repository now includes optional loopback-proxy argument plumbing and unit tests, but it is not enabled by default.
+- Parse `deploy/squid/mlbb-media.conf` with the exact target Squid package using `squid -k parse -f /etc/squid/squid.conf`; confirm that the service listens only on loopback and that no default include opens another listener.
+- Inspect the exact installed PyTgCalls 3.0.1 source and native FFmpeg build; verify how `ffmpeg_parameters` is applied to both `ffprobe` and `ffmpeg`. The repository includes optional loopback-proxy argument plumbing and unit tests, but it is not enabled by default.
 - Verify explicit proxy configuration for HTTP and HTTPS, including CONNECT.
 - Verify proxy use for redirects, HLS/DASH manifests, and all child segment requests.
 - Demonstrate that direct TCP/UDP media egress from the media-fetch execution context is denied.
 - Test redirects and DNS answers targeting loopback, RFC1918, IPv6 ULA, IPv6 link-local, carrier-grade NAT, reserved ranges, and cloud metadata addresses.
-- Test DNS rebinding between initial lookup and connection.
+- Test DNS rebinding between Squid's destination ACL lookup and the actual upstream connection. Capture the actual remote socket address; a blocked response alone is not sufficient evidence.
 - Test public CDN playback, including range requests and reconnects.
 - Verify GUARD/PLAYER bot polling and Telethon group-call connectivity still work.
 - Record OS image, proxy version/configuration, PyTgCalls version, FFmpeg version/build flags, firewall/network policy, and test results.
