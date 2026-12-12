@@ -187,6 +187,26 @@ class TelegramPreflightTests(unittest.TestCase):
         good.session.close.assert_awaited_once_with()
         bad.session.close.assert_awaited_once_with()
 
+    def test_owner_mode_allows_identity_preflight_before_any_group_is_onboarded(self):
+        guard = self.make_bot(1001, status="administrator")
+        player = self.make_bot(1002, status="member")
+        bots = {self.guard_token: guard, self.player_token: player}
+        output = []
+        with patch.object(telegram_preflight, "ALLOWED_GROUP_IDS", frozenset()), patch.object(
+            telegram_preflight, "OWNER_TELEGRAM_ID", 123456
+        ):
+            result = asyncio.run(
+                telegram_preflight.run_preflight(
+                    bot_factory=lambda token: bots[token], emit=output.append
+                )
+            )
+        self.assertTrue(result)
+        self.assertTrue(any("owner-controlled mode" in line for line in output))
+        guard.get_chat.assert_not_awaited()
+        player.get_chat.assert_not_awaited()
+        guard.session.close.assert_awaited_once_with()
+        player.session.close.assert_awaited_once_with()
+
     def test_empty_allowlist_fails_before_creating_bots(self):
         factory = Mock()
         output = []
