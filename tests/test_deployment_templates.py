@@ -87,6 +87,7 @@ class DeploymentTemplateTests(unittest.TestCase):
             "192.168.0.0/16",
             "198.18.0.0/15",
             "224.0.0.0/4",
+            "240.0.0.0/4",
             "::1/128",
             "fc00::/7",
             "fe80::/10",
