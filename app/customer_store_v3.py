@@ -10,8 +10,10 @@ from app.config import PLAYER_BOT_TOKEN
 from app.order_management import (
     OrderAuthorizationError,
     OrderError,
+    cancel_order,
     create_order_from_plan,
     list_active_plans,
+    list_customer_orders,
     submit_payment,
 )
 
@@ -136,6 +138,51 @@ def create_customer_store_router():
                 amount=plan["amount_minor"], currency=plan["currency"],
             )
         )
+
+
+    @router.message(Command("orders"))
+    async def show_customer_orders(message: Message):
+        if not _is_private_customer(message):
+            return
+        orders = list_customer_orders(message.from_user.id)
+        if not orders:
+            await message.answer("هنوز سفارشی ثبت نکرده‌ای.")
+            return
+        status_labels = {
+            "pending_payment": "در انتظار پرداخت",
+            "submitted": "رسید ارسال شده؛ در انتظار بررسی",
+            "approved": "تأیید شده",
+            "rejected": "رد شده",
+            "cancelled": "لغو شده",
+        }
+        lines = ["آخرین سفارش‌های شما:"]
+        for order in orders:
+            lines.append(
+                "#{order_id} | {plan} | {status}\n"
+                "گروه: {chat_id} | مبلغ: {amount} {currency} | سرویس: {services}".format(
+                    order_id=order["order_id"], plan=order["plan_code"],
+                    status=status_labels.get(order["status"], order["status"]),
+                    chat_id=order["chat_id"], amount=order["amount_minor"],
+                    currency=order["currency"], services="، ".join(order["services"]),
+                )
+            )
+        lines.append("\\nلغو سفارش پرداخت‌نشده: /cancel ORDER_ID")
+        await message.answer("\\n\\n".join(lines))
+
+    @router.message(Command("cancel"))
+    async def cancel_customer_order(message: Message):
+        if not _is_private_customer(message):
+            return
+        parts = (message.text or "").split()
+        if len(parts) != 2 or not parts[1].isdigit():
+            await message.answer("قالب صحیح: /cancel ORDER_ID")
+            return
+        try:
+            order_id = cancel_order(int(parts[1]), message.from_user.id)
+        except (OrderError, OrderAuthorizationError, ValueError) as exc:
+            await message.answer("لغو سفارش انجام نشد: {}".format(exc))
+            return
+        await message.answer("سفارش #{} لغو شد.".format(order_id))
 
     @router.message(F.chat.type == "private", F.document | F.photo)
     async def receive_receipt(message: Message):
