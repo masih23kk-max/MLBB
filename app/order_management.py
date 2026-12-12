@@ -204,4 +204,12 @@ def review_payment(order_id, actor_id, approve, subscription_expires_at=None):
                     "VALUES (?, ?, ?, 'payment_approved', ?)",
                     (order["chat_id"], service, actor_id, "order_id=%s" % order_id),
                 )
+        else:
+            for service in services:
+                connection.execute(
+                    "INSERT INTO group_service_audit "
+                    "(chat_id, service, actor_id, action, details) "
+                    "VALUES (?, ?, ?, 'payment_rejected', ?)",
+                    (order["chat_id"], service, actor_id, "order_id=%s" % order_id),
+                )
     return {"order_id": order_id, "status": status, "chat_id": order["chat_id"], "services": services}
