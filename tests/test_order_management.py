@@ -25,6 +25,9 @@ class OrderManagementTests(unittest.TestCase):
         database.DATABASE_PATH = self.old_path
         self.temp_dir.cleanup()
 
+    def future_expiry(self):
+        return datetime.now(timezone.utc) + timedelta(days=30)
+
     def make_submitted_order(self, services=("guard", "player")):
         order_id = orders.create_order(
             self.customer, self.chat, services, "monthly", 2500000, "IRT"
@@ -67,7 +70,7 @@ class OrderManagementTests(unittest.TestCase):
 
     def test_approval_grants_only_ordered_services_and_does_not_activate(self):
         order_id = self.make_submitted_order(("guard",))
-        result = orders.review_payment(order_id, self.owner, True)
+        result = orders.review_payment(order_id, self.owner, True, self.future_expiry())
         self.assertEqual(result["status"], "approved")
         with database.get_connection() as db:
             row = db.execute(

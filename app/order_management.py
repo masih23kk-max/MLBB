@@ -32,8 +32,9 @@ def _validate_chat_id(chat_id):
 
 
 def _validate_services(services):
+    services = tuple(services)
     result = tuple(sorted(set(services)))
-    if not result or len(result) != len(tuple(services)) or any(s not in _SERVICES for s in result):
+    if not result or len(result) != len(services) or any(s not in _SERVICES for s in result):
         raise ValueError("services must contain unique guard/player values")
     return result
 
@@ -132,6 +133,8 @@ def review_payment(order_id, actor_id, approve, subscription_expires_at=None):
     if type(approve) is not bool:
         raise ValueError("approve must be a boolean")
     expiry_text = None
+    if approve and subscription_expires_at is None:
+        raise ValueError("A subscription expiry is required for paid approval.")
     if subscription_expires_at is not None:
         if not isinstance(subscription_expires_at, datetime) or subscription_expires_at.tzinfo is None:
             raise ValueError("subscription_expires_at must be a timezone-aware datetime")
