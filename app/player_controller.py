@@ -264,7 +264,7 @@ class PlayerController:
                         # Stream-end events identify the chat, not the queue item.
                         # Suppress an event briefly while a replacement stream starts.
                         self._started_at[chat_id] = time.monotonic()
-                        await play_source(self.calls, chat_id, state["source"])
+                        await play_source(self.calls, chat_id, state["source"], state.get("media_type"))
                         self._engine_probe_grace_until[chat_id] = (
                             time.monotonic() + 3.0
                         )
