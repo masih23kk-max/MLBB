@@ -6,15 +6,27 @@ Register AllowedGroupMiddleware as dispatcher.update.outer_middleware(...).
 """
 import logging
 
-from app.config import ALLOWED_GROUP_ID, ALLOWED_GROUP_IDS
+from app.config import ALLOWED_GROUP_ID, ALLOWED_GROUP_IDS, OWNER_TELEGRAM_ID
 from app.group_access_common import is_allowed_group as _is_allowed_group
+from app.group_entitlements import is_group_service_active, is_owner, parse_owner_activation_command
 
 logger = logging.getLogger(__name__)
 
 
-def is_allowed_group(chat_id):
-    """Return True only for an explicitly allowlisted Telegram group."""
-    return _is_allowed_group(chat_id, ALLOWED_GROUP_IDS, ALLOWED_GROUP_ID)
+def is_allowed_group(chat_id, service=None):
+    """Use per-group entitlements when owner mode is configured.
+
+    The static allowlist remains as a rollback path until OWNER_TELEGRAM_ID is
+    configured on deployment.
+    """
+    if OWNER_TELEGRAM_ID is None:
+        return _is_allowed_group(chat_id, ALLOWED_GROUP_IDS, ALLOWED_GROUP_ID)
+    if service in ("guard", "player"):
+        return is_group_service_active(chat_id, service)
+    return (
+        is_group_service_active(chat_id, "guard")
+        or is_group_service_active(chat_id, "player")
+    )
 
 
 def _get_group_source(event):
@@ -49,15 +61,29 @@ class AllowedGroupMiddleware:
     router handlers and filters can observe it.
     """
 
+    def __init__(self, service=None):
+        if service not in (None, "guard", "player"):
+            raise ValueError("service must be guard, player, or None")
+        self.service = service
+
     async def __call__(self, handler, event, data):
         source = _get_group_source(event)
         chat = getattr(source, "chat", None) if source is not None else None
         chat_id = getattr(chat, "id", None) if chat is not None else None
+        sender = getattr(source, "from_user", None) if source is not None else None
+        text = getattr(source, "text", None) if source is not None else None
+        owner_command = (
+            OWNER_TELEGRAM_ID is not None
+            and is_owner(getattr(sender, "id", None))
+            and getattr(source, "sender_chat", None) is None
+            and parse_owner_activation_command(text) is not None
+        )
+        authorized = owner_command or is_allowed_group(chat_id, self.service)
 
         if (
             chat is None
             or getattr(chat, "type", None) not in ("group", "supergroup")
-            or not is_allowed_group(chat_id)
+            or not authorized
         ):
             logger.warning(
                 "Ignored aiogram 3 update without an authorized group context: %s",

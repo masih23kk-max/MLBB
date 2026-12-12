@@ -14,7 +14,8 @@ from aiogram.exceptions import TelegramBadRequest as BadRequest, TelegramAPIErro
 from aiogram.filters import Command
 from aiogram.types import ChatMemberUpdated, ChatPermissions, Message
 
-from app.group_access_v3 import is_allowed_group
+from app.group_access_v3 import is_allowed_group as _is_allowed_group
+from app.group_activation import OwnerActivationFilter, handle_owner_activation_message
 from app.guard_filters import (
     contains_link, contains_blocked_word, is_advertisement,
     is_forwarded_message,
@@ -30,6 +31,11 @@ from app.guard_storage import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def is_allowed_group(chat_id):
+    """Check GUARD entitlement for this group (or legacy allowlist pre-migration)."""
+    return _is_allowed_group(chat_id, "guard")
 
 
 def get_bot_permission_status(member):
@@ -385,6 +391,9 @@ def create_guard_router():
     """Create the aiogram 3 GUARD router for migrated commands."""
     router = Router(name="mlbb_guard")
 
+    @router.message(OwnerActivationFilter())
+    async def owner_activation(message: Message):
+        await handle_owner_activation_message(message)
 
     @router.message(Command("start", "help"))
     async def start_help(message: Message):

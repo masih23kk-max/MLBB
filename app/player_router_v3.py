@@ -10,11 +10,18 @@ from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import Command
 from aiogram.types import Message
 
-from app.group_access_v3 import is_allowed_group
+from app.group_access_v3 import is_allowed_group as _is_allowed_group
+from app.group_activation import OwnerActivationFilter, handle_owner_activation_message
 from app.guard_storage import ensure_group
 from app import player_storage
 
 logger = logging.getLogger(__name__)
+
+
+def is_allowed_group(chat_id):
+    """Check PLAYER entitlement for this group (or legacy allowlist pre-migration)."""
+    return _is_allowed_group(chat_id, "player")
+
 
 PLAYER_HELP_TEXT = (
     "سلام! من MLBB PLAYER هستم.\n\n"
@@ -103,6 +110,10 @@ def _command_args(message):
 
 def create_player_router():
     router = Router(name="mlbb_player")
+
+    @router.message(OwnerActivationFilter())
+    async def owner_activation(message: Message):
+        await handle_owner_activation_message(message)
 
     @router.message(Command("start", "help"))
     async def start_help(message: Message):

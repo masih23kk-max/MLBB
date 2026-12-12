@@ -172,6 +172,14 @@ def initialize_database():
         FOREIGN KEY (chat_id) REFERENCES groups(chat_id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS group_test_settings (
+        chat_id INTEGER PRIMARY KEY,
+        duration_seconds INTEGER NOT NULL CHECK (duration_seconds BETWEEN 1 AND 31536000),
+        updated_by INTEGER NOT NULL,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (chat_id) REFERENCES groups(chat_id) ON DELETE CASCADE
+    );
+
     CREATE TABLE IF NOT EXISTS group_service_audit (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         chat_id INTEGER NOT NULL,
