@@ -6,7 +6,7 @@ Status: design investigation only. This document is not proof of an enforced or 
 
 Untrusted media URLs are stored in the PLAYER queue and passed to the PyTgCalls engine. The current application-level validator rejects unsupported schemes, embedded credentials, local host suffixes, non-global literal IP addresses, and legacy IPv4 spellings. It does not control the address actually opened by FFmpeg.
 
-PyTgCalls' FFmpeg integration uses FFmpeg subprocesses for stream inspection and playback. The upstream implementation builds both `ffprobe` and `ffmpeg` commands with the media path as input. Its `MediaStream` interface exposes `ffmpeg_parameters` in the upstream example. FFmpeg documents an `http_proxy` option for HTTP and HTTPS tunnelling (HTTPS uses HTTP CONNECT).
+PyTgCalls' FFmpeg integration uses FFmpeg subprocesses for stream inspection and playback. The upstream implementation builds both `ffprobe` and `ffmpeg` commands with the media path as input. Its `MediaStream` interface exposes `ffmpeg_parameters` in the upstream example, including an explicit `-http_proxy` option. The upstream `check_stream` path passes the same `ffmpeg_parameters` into `ffprobe` command construction; playback passes them into `ffmpeg`. FFmpeg documents an `http_proxy` option for HTTP and HTTPS tunnelling (HTTPS uses HTTP CONNECT). The current upstream source snapshot identifies itself as PyTgCalls 3.0.1, matching the pinned Python package version.
 
 Upstream references:
 - PyTgCalls MediaStream / ffmpeg_parameters example: https://github.com/pytgcalls/pytgcalls/blob/master/example/additional_ffmpeg_parameters/additional_ffmpeg_parameters.py
@@ -19,7 +19,7 @@ The references above describe upstream sources, not a verified guarantee for the
 
 1. Keep Telegram polling and the Telethon/NTgCalls voice-call connection on the PLAYER control/runtime service.
 2. Route every untrusted media fetch through a dedicated policy-enforcing HTTP proxy or isolated media-fetch worker. Do not treat an environment variable as enforcement.
-3. If the pinned PyTgCalls build supports it, pass an explicit local proxy using its `MediaStream.ffmpeg_parameters` input options so both stream inspection and playback use the same policy proxy. Confirm this for `ffprobe`, `ffmpeg`, HTTPS CONNECT, redirects, and HLS/DASH child requests.
+3. MLBB now has optional `PLAYER_MEDIA_HTTP_PROXY` plumbing: when set to a loopback HTTP proxy, the engine builds a `MediaStream` with `-http_proxy` so PyTgCalls can pass it to stream inspection and playback. The setting accepts only a loopback IP and does not create or enforce a proxy. Confirm this on the exact installed native build for `ffprobe`, `ffmpeg`, HTTPS CONNECT, redirects, and HLS/DASH child requests.
 4. The media-fetch process must have no direct outbound path around the policy proxy. Enforce this at the host/network boundary, not with URL parsing or DNS preflight alone.
 5. The policy proxy must resolve and validate the destination at connection time, reject every non-public IPv4/IPv6 destination (including loopback, private, link-local, carrier-grade NAT, multicast, reserved, and metadata endpoints), and connect to the validated address without a second untrusted DNS resolution.
 6. Reapply the same checks to every redirect and every segment/child request. Do not allow a public manifest to reference a private destination.
@@ -29,7 +29,7 @@ A proxy alone is not a security boundary if FFmpeg can bypass it. A DNS prefligh
 
 ## Required verification before VPS enablement
 
-- Inspect the exact installed PyTgCalls 3.0.1 source and native FFmpeg build; verify how `ffmpeg_parameters` is applied to both `ffprobe` and `ffmpeg`.
+- Inspect the exact installed PyTgCalls 3.0.1 source and native FFmpeg build; verify how `ffmpeg_parameters` is applied to both `ffprobe` and `ffmpeg`. The repository now includes optional loopback-proxy argument plumbing and unit tests, but it is not enabled by default.
 - Verify explicit proxy configuration for HTTP and HTTPS, including CONNECT.
 - Verify proxy use for redirects, HLS/DASH manifests, and all child segment requests.
 - Demonstrate that direct TCP/UDP media egress from the media-fetch execution context is denied.
