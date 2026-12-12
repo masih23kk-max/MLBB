@@ -183,6 +183,36 @@ class PlayerStorageTests(unittest.TestCase):
             )
             self.assertEqual(player_storage.get_queue(-1001), [])
 
+    def test_owner_mode_uses_active_database_entitlement_not_legacy_allowlist(self):
+        with patch("app.config.OWNER_TELEGRAM_ID", 999):
+            with database.get_connection() as connection:
+                connection.execute(
+                    """INSERT INTO group_service_access
+                       (chat_id, service, entitlement_status, activation_mode,
+                        approved_by, updated_by)
+                       VALUES (?, 'player', 'approved', 'active', 999, 999)""",
+                    (-1001,),
+                )
+                connection.execute(
+                    """INSERT INTO group_service_access
+                       (chat_id, service, entitlement_status, activation_mode,
+                        approved_by, updated_by)
+                       VALUES (?, 'player', 'approved', 'inactive', 999, 999)""",
+                    (-1002,),
+                )
+            player_storage.enqueue(
+                -1001, 10, "audio",
+                "https://media.example.test/owner-mode.mp3", "Owner mode"
+            )
+            player_storage.start_next(-1001)
+            self.assertEqual(
+                player_storage.get_playback_state(-1001)["status"], "playing"
+            )
+            states = player_storage.get_all_playback_states()
+            self.assertEqual([state["chat_id"] for state in states], [-1001])
+            with self.assertRaisesRegex(ValueError, "not active"):
+                player_storage.get_queue(-1002)
+
     def test_get_all_playback_states_returns_group_states(self):
         player_storage.enqueue(-1001, 10, "audio", "https://media.example.test/a.mp3", "Song A")
         player_storage.start_next(-1001)
