@@ -60,19 +60,41 @@ live under `/var/lib/mlbb`, a systemd-managed state directory with mode 0700.
    `ALLOWED_GROUP_IDS` list is used only when owner mode is not configured; do
    not use it as a substitute for purchase approval.
 
-   The GUARD bot also exposes a private owner-only payment inbox. Open a private
-   chat with GUARD using the account whose numeric ID is configured above:
-   - `/payments` lists submitted receipts and sends each available receipt file
-     back as a document with its order/customer/group/service details.
-   - `/approve ORDER_ID DAYS` approves that order for 1–3650 days. Approval
-     grants only the ordered service entitlements; it does not activate bots.
+   GUARD includes a private customer store and a private owner management inbox.
+   Configure the catalog before advertising sales. Only the configured owner can
+   add or enable plans:
+   - `/catalog` lists active plans.
+   - `/catalog_add CODE DAYS AMOUNT CURRENCY SERVICES TITLE` creates a plan.
+     SERVICES is `guard`, `player`, or `guard,player`.
+   - `/catalog_off CODE` hides a plan from new orders; `/catalog_on CODE`
+     makes it available again. Existing orders retain their recorded price and
+     duration.
+   - Amounts are integers in the selected currency's conventional unit:
+     IRR = rial, IRT = toman, USD = cents. Set actual prices only after the
+     owner has decided them; no default prices are seeded.
+
+   Customers use a private chat with GUARD:
+   - `/plans` lists the currently available plans.
+   - `/buy PLAN_CODE GROUP_ID` creates an order at the server-stored price.
+     The buyer must be a group owner/admin, GUARD must already be in the group,
+     and PLAYER must also be present when the plan includes PLAYER.
+   - Send a receipt as a photo or document with caption
+     `/receipt ORDER_ID [NOTE]`. The order must belong to that Telegram user.
+
+   The owner reviews receipts in a private chat with GUARD:
+   - `/payments` lists submitted receipts and sends each available receipt
+     file back as a document with order/customer/group/service details.
+   - `/approve ORDER_ID` approves using the duration stored in the catalog.
+     `/approve ORDER_ID DAYS` is an explicit owner override for 1–3650 days.
+     Approval grants only the ordered service entitlements; it does not activate
+     bots.
    - `/reject ORDER_ID` rejects the submitted receipt without granting access.
 
-   These commands are restricted to the configured owner ID and private chats.
-   The customer-facing order creation and receipt-submission interface is not
-   yet wired into a finished storefront; orders currently need to be created
-   through the order-management API. Do not advertise self-service purchasing
-   as available until that interface is implemented and tested.
+   These management commands are restricted to the configured numeric owner ID
+   and private chats. Self-service purchase and receipt submission are now
+   implemented in the isolated aiogram 3 GUARD router; they still require the
+   current CI suite and real Telegram/VPS acceptance before being advertised as
+   production-ready.
 
 6. Before enabling any bot service, run the non-destructive Telegram preflight.
    Load the protected environment file into the current shell, then execute the
