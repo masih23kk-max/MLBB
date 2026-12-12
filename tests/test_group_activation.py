@@ -32,17 +32,42 @@ class OwnerActivationFilterTests(unittest.TestCase):
 
     def test_both_activation_uses_atomic_entitlement_operation(self):
         message = self.make_message("جفت فعال")
-        with patch.object(group_activation, "is_owner", return_value=True), patch.object(group_activation, "activate_group_services") as activate:
+        with patch.object(group_activation, "is_owner", return_value=True), patch.object(group_activation, "_verify_service_bot_access", new=AsyncMock()), patch.object(group_activation, "activate_group_services") as activate:
             asyncio.run(group_activation.handle_owner_activation_message(message))
         activate.assert_called_once_with(-100123, ("guard", "player"), 123456, mode="active", test_duration_seconds=None)
         self.assertIn("گارد و پلیر", message.answer.await_args.args[0])
 
     def test_test_activation_uses_saved_group_duration(self):
         message = self.make_message("تست گارد فعال")
-        with patch.object(group_activation, "is_owner", return_value=True), patch.object(group_activation, "get_test_duration", return_value=259200), patch.object(group_activation, "activate_group_service") as activate:
+        with patch.object(group_activation, "is_owner", return_value=True), patch.object(group_activation, "get_test_duration", return_value=259200), patch.object(group_activation, "_verify_service_bot_access", new=AsyncMock()), patch.object(group_activation, "activate_group_service") as activate:
             asyncio.run(group_activation.handle_owner_activation_message(message))
         activate.assert_called_once_with(-100123, "guard", 123456, mode="test", test_duration_seconds=259200)
         self.assertIn("3 روز", message.answer.await_args.args[0])
+
+    def test_guard_bot_requires_delete_and_restrict_permissions(self):
+        message = self.make_message("گارد فعال")
+        message.bot = SimpleNamespace(
+            token="guard-token",
+            get_me=AsyncMock(return_value=SimpleNamespace(id=1001)),
+            get_chat_member=AsyncMock(return_value=SimpleNamespace(
+                status="administrator", can_delete_messages=True,
+                can_restrict_members=False,
+            )),
+        )
+        with patch.object(group_activation, "GUARD_BOT_TOKEN", "guard-token"):
+            with self.assertRaises(group_activation.EntitlementError):
+                asyncio.run(group_activation._verify_service_bot_access(message, ("guard",)))
+
+    def test_player_bot_must_be_active_group_member(self):
+        message = self.make_message("پلیر فعال")
+        message.bot = SimpleNamespace(
+            token="player-token",
+            get_me=AsyncMock(return_value=SimpleNamespace(id=1002)),
+            get_chat_member=AsyncMock(return_value=SimpleNamespace(status="kicked")),
+        )
+        with patch.object(group_activation, "PLAYER_BOT_TOKEN", "player-token"):
+            with self.assertRaises(group_activation.EntitlementError):
+                asyncio.run(group_activation._verify_service_bot_access(message, ("player",)))
 
     def test_invalid_test_duration_is_reported_without_crashing(self):
         message = self.make_message("مدت تست 0 روز")
