@@ -3,7 +3,11 @@ import os
 import unittest
 from unittest.mock import patch
 
-from app.config import _read_allowed_group_id, _read_allowed_group_ids
+from app.config import (
+    _read_allowed_group_id,
+    _read_allowed_group_ids,
+    _read_player_media_http_proxy,
+)
 
 
 class AllowedGroupConfigTests(unittest.TestCase):
@@ -77,6 +81,37 @@ class AllowedGroupConfigTests(unittest.TestCase):
                 ):
                     with self.assertRaises(RuntimeError):
                         _read_allowed_group_ids()
+
+
+    def test_media_proxy_accepts_ipv4_and_ipv6_loopback(self):
+        for value, expected in (
+            ("http://127.0.0.1:3128", "http://127.0.0.1:3128"),
+            ("http://[::1]:8080", "http://[::1]:8080"),
+        ):
+            with self.subTest(value=value), patch.dict(
+                os.environ, {"PLAYER_MEDIA_HTTP_PROXY": value}, clear=True
+            ):
+                self.assertEqual(_read_player_media_http_proxy(), expected)
+
+    def test_media_proxy_is_optional(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertIsNone(_read_player_media_http_proxy())
+
+    def test_media_proxy_rejects_non_loopback_and_unsafe_urls(self):
+        for value in (
+            "https://127.0.0.1:3128",
+            "http://proxy.example.test:3128",
+            "http://192.168.1.10:3128",
+            "http://user:pass@127.0.0.1:3128",
+            "http://127.0.0.1",
+            "http://127.0.0.1:3128/path",
+            "http://127.0.0.1:3128?bypass=1",
+        ):
+            with self.subTest(value=value), patch.dict(
+                os.environ, {"PLAYER_MEDIA_HTTP_PROXY": value}, clear=True
+            ):
+                with self.assertRaises(RuntimeError):
+                    _read_player_media_http_proxy()
 
 
 if __name__ == "__main__":
