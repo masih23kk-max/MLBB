@@ -382,3 +382,53 @@ def create_order_from_plan(customer_id, chat_id, plan_code):
             [(order_id, service) for service in services],
         )
     return order_id
+
+
+def list_customer_orders(customer_id, limit=10):
+    """List the most recent orders belonging to one Telegram customer."""
+    if type(customer_id) is not int or customer_id <= 0:
+        raise ValueError("customer_id must be a positive Telegram user ID")
+    if type(limit) is not int or not 1 <= limit <= 50:
+        raise ValueError("limit must be between 1 and 50")
+    with get_connection() as connection:
+        rows = connection.execute(
+            "SELECT id AS order_id, chat_id, plan_code, duration_days, amount_minor, "
+            "currency, status, created_at FROM purchase_orders "
+            "WHERE customer_id=? ORDER BY id DESC LIMIT ?",
+            (customer_id, limit),
+        ).fetchall()
+        result = []
+        for row in rows:
+            item = dict(row)
+            item["services"] = [
+                entry["service"] for entry in connection.execute(
+                    "SELECT service FROM purchase_order_services "
+                    "WHERE order_id=? ORDER BY service",
+                    (item["order_id"],),
+                ).fetchall()
+            ]
+            result.append(item)
+    return result
+
+
+def cancel_order(order_id, customer_id):
+    """Cancel only an unpaid order owned by the requesting customer."""
+    if type(order_id) is not int or order_id <= 0:
+        raise ValueError("order_id must be a positive integer")
+    if type(customer_id) is not int or customer_id <= 0:
+        raise ValueError("customer_id must be a positive Telegram user ID")
+    with get_connection() as connection:
+        cursor = connection.execute(
+            "UPDATE purchase_orders SET status='cancelled', updated_at=CURRENT_TIMESTAMP "
+            "WHERE id=? AND customer_id=? AND status='pending_payment'",
+            (order_id, customer_id),
+        )
+        if cursor.rowcount != 1:
+            row = connection.execute(
+                "SELECT customer_id, status FROM purchase_orders WHERE id=?",
+                (order_id,),
+            ).fetchone()
+            if row is None or row["customer_id"] != customer_id:
+                raise OrderAuthorizationError("Order not found for this customer.")
+            raise OrderError("Only an unpaid order can be cancelled.")
+    return order_id
