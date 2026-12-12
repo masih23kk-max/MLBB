@@ -144,7 +144,8 @@ class OrderManagementTests(unittest.TestCase):
 
     def test_renewal_preserves_active_state_and_other_service(self):
         first_order = self.make_submitted_order(("guard",))
-        orders.review_payment(first_order, self.owner, True, self.future_expiry())
+        first_expiry = self.future_expiry()
+        orders.review_payment(first_order, self.owner, True, first_expiry)
         with database.get_connection() as db:
             db.execute(
                 "UPDATE group_service_access SET activation_mode='active' "
@@ -167,6 +168,14 @@ class OrderManagementTests(unittest.TestCase):
         self.assertEqual(
             [tuple(row) for row in rows],
             [("guard", "active"), ("player", "active")],
+        )
+        with database.get_connection() as db:
+            renewed = db.execute(
+                "SELECT subscription_expires_at FROM group_service_access "
+                "WHERE chat_id=? AND service='guard'", (self.chat,)
+            ).fetchone()["subscription_expires_at"]
+        self.assertGreater(
+            datetime.fromisoformat(renewed), first_expiry + timedelta(days=29)
         )
 
     def test_rejection_does_not_grant_entitlement(self):
