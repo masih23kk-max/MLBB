@@ -44,6 +44,19 @@ class OwnerActivationFilterTests(unittest.TestCase):
         activate.assert_called_once_with(-100123, "guard", 123456, mode="test", test_duration_seconds=259200)
         self.assertIn("3 روز", message.answer.await_args.args[0])
 
+    def test_shared_owner_message_is_executed_only_by_first_bot(self):
+        message = self.make_message("جفت فعال")
+        message.message_id = 77
+        with patch.object(group_activation, "is_owner", return_value=True), patch.object(
+            group_activation, "claim_owner_command", side_effect=[True, False]
+        ), patch.object(group_activation, "_verify_service_bot_access", new=AsyncMock()), patch.object(
+            group_activation, "activate_group_services"
+        ) as activate:
+            asyncio.run(group_activation.handle_owner_activation_message(message))
+            asyncio.run(group_activation.handle_owner_activation_message(message))
+        activate.assert_called_once()
+        message.answer.assert_awaited_once()
+
     def test_guard_bot_requires_delete_and_restrict_permissions(self):
         message = self.make_message("گارد فعال")
         message.bot = SimpleNamespace(
