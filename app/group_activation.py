@@ -3,7 +3,7 @@ import logging
 from app.config import GUARD_BOT_TOKEN, OWNER_TELEGRAM_ID, PLAYER_BOT_TOKEN
 from app.group_entitlements import (
     OwnerAuthorizationError, EntitlementError, activate_group_service,
-    activate_group_services, deactivate_group_service, get_test_duration,
+    activate_group_services, deactivate_group_service, deactivate_group_services, get_test_duration,
     is_owner, parse_owner_activation_command, set_test_duration,
     claim_owner_command,
 )
@@ -113,8 +113,10 @@ async def handle_owner_activation_message(message):
             return
         if action in ("deactivate", "deactivate_both"):
             services = ("guard", "player") if action == "deactivate_both" else (service,)
-            for item in services:
-                deactivate_group_service(chat_id, item, actor_id)
+            if action == "deactivate_both":
+                deactivate_group_services(chat_id, services, actor_id)
+            else:
+                deactivate_group_service(chat_id, service, actor_id)
             await message.answer("دسترسی {} در این گروه خاموش شد؛ تنظیمات و اطلاعات ذخیره‌شده باقی ماند.".format(" و ".join(_service_label(item) for item in services)))
     except EntitlementError as exc:
         await message.answer("فعال‌سازی انجام نشد: {}".format(str(exc)))
