@@ -17,6 +17,7 @@ from aiogram.types import ChatMemberUpdated, ChatPermissions, Message
 from app.group_access_v3 import is_allowed_group as _is_allowed_group
 from app.group_activation import OwnerActivationFilter, handle_owner_activation_message
 from app.owner_payments_v3 import create_owner_payments_router
+from app.customer_store_v3 import create_customer_store_router
 from app.guard_filters import (
     contains_link, contains_blocked_word, is_advertisement,
     is_forwarded_message,
@@ -1611,5 +1612,6 @@ def create_guard_router():
             )
 
     router.include_router(create_owner_payments_router())
+    router.include_router(create_customer_store_router())
 
     return router
