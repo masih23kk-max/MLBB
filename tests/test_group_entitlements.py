@@ -131,6 +131,37 @@ class GroupEntitlementTests(unittest.TestCase):
             self.chat, 101, self.owner, "جفت فعال"
         ))
 
+
+    def test_both_services_deactivate_together(self):
+        access.approve_group_service(self.chat, "guard", self.owner, now=self.now)
+        access.approve_group_service(self.chat, "player", self.owner, now=self.now)
+        access.activate_group_services(
+            self.chat, ("guard", "player"), self.owner, now=self.now
+        )
+        access.deactivate_group_services(
+            self.chat, ("guard", "player"), self.owner
+        )
+        self.assertFalse(access.is_group_service_active(self.chat, "guard", self.now))
+        self.assertFalse(access.is_group_service_active(self.chat, "player", self.now))
+        with database.get_connection() as connection:
+            rows = connection.execute(
+                "SELECT service, action FROM group_service_audit "
+                "WHERE action='service_deactivated' ORDER BY service"
+            ).fetchall()
+        self.assertEqual(
+            [tuple(row) for row in rows],
+            [("guard", "service_deactivated"), ("player", "service_deactivated")],
+        )
+
+    def test_both_services_deactivation_is_atomic_when_one_entitlement_is_missing(self):
+        access.approve_group_service(self.chat, "guard", self.owner, now=self.now)
+        access.activate_group_service(self.chat, "guard", self.owner, now=self.now)
+        with self.assertRaises(access.EntitlementError):
+            access.deactivate_group_services(
+                self.chat, ("guard", "player"), self.owner
+            )
+        self.assertTrue(access.is_group_service_active(self.chat, "guard", self.now))
+
     def test_activation_audit_records_actor_and_service(self):
         access.approve_group_service(self.chat, "player", self.owner, now=self.now)
         access.activate_group_service(
