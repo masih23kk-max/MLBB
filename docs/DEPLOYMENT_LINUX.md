@@ -152,6 +152,34 @@ live under `/var/lib/mlbb`, a systemd-managed state directory with mode 0700.
    sudo journalctl -u mlbb-player -f
    ```
 
+
+### Optional local media proxy template (not yet approved for production)
+
+The repository includes `deploy/squid/mlbb-media.conf`. It is a restrictive
+starting configuration, not a complete SSRF fix and not an installed service.
+Before using it on a VPS:
+
+1. Install Squid from the operating system's supported security repository.
+2. Back up the package's existing `/etc/squid/squid.conf`; review whether it
+   includes other listener or access-control fragments. Do not leave a public
+   listener enabled.
+3. Review and install the MLBB template as the effective configuration.
+4. Run `sudo squid -k parse -f /etc/squid/squid.conf` and inspect the active
+   listener with `sudo ss -lntp`; it must bind only to `127.0.0.1:3128`.
+5. Start Squid only for isolated acceptance tests. Configure
+   `PLAYER_MEDIA_HTTP_PROXY=http://127.0.0.1:3128` only after confirming that
+   the exact PyTgCalls/FFmpeg build uses it for ffprobe, ffmpeg, redirects,
+   HTTPS CONNECT, and every HLS/DASH child request.
+6. Test each blocked IPv4/IPv6 range, redirects, DNS rebinding, and public CDN
+   playback while capturing the actual upstream socket destination.
+
+The Squid `dst` ACL resolves request destinations, but the repository has not
+yet proven that the selected package pins the validated answer through the
+upstream connect under DNS rebinding. The proxy template also cannot stop a
+misconfigured or compromised PLAYER process from opening direct sockets.
+Do not treat this template as a completed network boundary or enable
+`mlbb-player.service` on its basis.
+
 ## Important deployment caveats
 
 - The deployment units now launch the isolated aiogram 3 entry points:
