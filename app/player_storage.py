@@ -8,11 +8,23 @@ MAX_QUEUE_ITEMS_PER_GROUP = 100
 MAX_QUEUE_ITEMS_PER_REQUESTER = 10
 
 
+def _is_owner_controlled_group(chat_id):
+    """Use live per-group PLAYER entitlements when owner mode is configured."""
+    from app import config
+    if config.OWNER_TELEGRAM_ID is None:
+        return None
+    from app.group_access_common import is_configured_group
+    return is_configured_group(chat_id, "player")
+
+
 def _validate_chat_id(chat_id):
-    """Reject chats outside the explicit multi-group allowlist."""
+    """Reject chats without an effective PLAYER entitlement."""
     if isinstance(chat_id, bool) or not isinstance(chat_id, int):
         raise ValueError("chat_id must be an integer")
-    if chat_id not in ALLOWED_GROUP_IDS:
+    owner_mode_access = _is_owner_controlled_group(chat_id)
+    if owner_mode_access is False:
+        raise ValueError("PLAYER is not active for this Telegram group")
+    if owner_mode_access is None and chat_id not in ALLOWED_GROUP_IDS:
         raise ValueError("chat_id is not in the configured MLBB group allowlist")
 
 
@@ -246,23 +258,35 @@ def skip_current(chat_id):
 
 
 def get_all_playback_states():
-    """Return playback states for all configured groups, never unlisted groups."""
-    allowed_ids = set(ALLOWED_GROUP_IDS)
-    if not allowed_ids:
-        return []
-    placeholders = ",".join("?" for _ in allowed_ids)
+    """Return states only for groups with effective PLAYER access."""
+    from app import config
     with get_connection() as connection:
-        rows = connection.execute(
-            """SELECT s.chat_id, s.status, s.item_id, s.requested_by,
-                      s.media_type, s.source, s.title, s.updated_at,
-                      COALESCE(v.volume, 100) AS volume
-               FROM playback_state AS s
-               LEFT JOIN playback_volume AS v ON v.chat_id = s.chat_id
-               WHERE s.chat_id IN ({})
-               ORDER BY s.chat_id""".format(placeholders),
-            tuple(sorted(allowed_ids)),
-        ).fetchall()
-        return [dict(row) for row in rows]
+        query = """SELECT s.chat_id, s.status, s.item_id, s.requested_by,
+                          s.media_type, s.source, s.title, s.updated_at,
+                          COALESCE(v.volume, 100) AS volume
+                   FROM playback_state AS s
+                   LEFT JOIN playback_volume AS v ON v.chat_id = s.chat_id
+                   ORDER BY s.chat_id"""
+        if config.OWNER_TELEGRAM_ID is None:
+            allowed_ids = set(ALLOWED_GROUP_IDS)
+            if not allowed_ids:
+                return []
+            placeholders = ",".join("?" for _ in allowed_ids)
+            rows = connection.execute(
+                query.replace("ORDER BY s.chat_id", 
+                              "WHERE s.chat_id IN ({}) ORDER BY s.chat_id".format(placeholders)),
+                tuple(sorted(allowed_ids)),
+            ).fetchall()
+            return [dict(row) for row in rows]
+
+        # Owner mode is database-entitlement driven. Do not use the legacy
+        # ALLOWED_GROUP_IDS list here: it is intentionally empty in this mode.
+        from app.group_access_common import is_configured_group
+        rows = connection.execute(query).fetchall()
+        return [
+            dict(row) for row in rows
+            if is_configured_group(row["chat_id"], "player")
+        ]
 
 
 def advance_after_end(chat_id, expected_item_id):
