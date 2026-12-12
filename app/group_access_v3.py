@@ -80,7 +80,7 @@ class AllowedGroupMiddleware:
         chat = getattr(source, "chat", None) if source is not None else None
         chat_id = getattr(chat, "id", None) if chat is not None else None
         sender = getattr(source, "from_user", None) if source is not None else None
-        text = getattr(source, "text", None) if source is not None else None
+        text = (getattr(source, "text", None) or getattr(source, "caption", None)) if source is not None else None
         owner_identity = (
             OWNER_TELEGRAM_ID is not None
             and is_owner(getattr(sender, "id", None))
@@ -91,15 +91,26 @@ class AllowedGroupMiddleware:
             owner_identity
             and getattr(chat, "type", None) == "private"
             and str(text or "").split(maxsplit=1)[0].split("@", 1)[0].lower()
-            in ("/payments", "/approve", "/reject")
+            in ("/payments", "/approve", "/reject", "/catalog", "/catalog_add", "/catalog_on", "/catalog_off")
         )
-        authorized = owner_command or owner_payment_command or is_allowed_group(chat_id, self.service)
+        customer_private_command = (
+            getattr(chat, "type", None) == "private"
+            and sender is not None
+            and getattr(sender, "is_bot", False) is False
+            and str(text or "").split(maxsplit=1)[0].split("@", 1)[0].lower()
+            in ("/plans", "/buy", "/receipt")
+        )
+        authorized = (
+            owner_command or owner_payment_command or customer_private_command
+            or is_allowed_group(chat_id, self.service)
+        )
 
         if (
             chat is None
             or not (
                 getattr(chat, "type", None) in ("group", "supergroup")
                 or owner_payment_command
+                or customer_private_command
             )
             or not authorized
         ):
