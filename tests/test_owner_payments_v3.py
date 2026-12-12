@@ -55,7 +55,7 @@ class OwnerPaymentsRouterTests(unittest.TestCase):
             commands.append(handler.callback.__name__)
         self.assertEqual(
             commands,
-            ["show_pending_payments", "approve_payment", "reject_payment"],
+            ["show_pending_payments", "show_catalog", "add_catalog_plan", "enable_catalog_plan", "disable_catalog_plan", "approve_payment", "reject_payment"],
         )
 
 
