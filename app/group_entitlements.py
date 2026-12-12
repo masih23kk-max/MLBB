@@ -274,6 +274,28 @@ def set_test_duration(chat_id, actor_id, duration_seconds):
     return duration_seconds
 
 
+
+def claim_owner_command(chat_id, message_id, actor_id, command_text):
+    """Atomically claim a Telegram message so two bot pollers execute it once."""
+    _require_owner(actor_id)
+    _validate_chat_id(chat_id)
+    if type(message_id) is not int or message_id <= 0:
+        raise ValueError("message_id must be a positive integer")
+    if not isinstance(command_text, str) or not command_text or len(command_text) > 200:
+        raise ValueError("command_text must be a non-empty string up to 200 characters")
+    with get_connection() as connection:
+        connection.execute(
+            "INSERT OR IGNORE INTO groups (chat_id, title) VALUES (?, '')",
+            (chat_id,),
+        )
+        cursor = connection.execute(
+            "INSERT OR IGNORE INTO owner_command_receipts "
+            "(chat_id, message_id, actor_id, command_text) VALUES (?, ?, ?, ?)",
+            (chat_id, message_id, actor_id, command_text),
+        )
+        return cursor.rowcount == 1
+
+
 def get_test_duration(chat_id):
     """Return the configured test duration for a group, or None."""
     _validate_chat_id(chat_id)
