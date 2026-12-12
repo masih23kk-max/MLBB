@@ -41,8 +41,14 @@ async def _verify_group_purchase_access(message, chat_id, services):
             return False, "فقط مالک یا مدیر گروه می‌تواند برای آن سفارش ثبت کند."
         guard_self = await message.bot.get_me()
         guard_member = await message.bot.get_chat_member(chat_id, guard_self.id)
-        if _status_value(guard_member) not in ("creator", "administrator", "member"):
-            return False, "ابتدا ربات GUARD را به گروه اضافه کن."
+        guard_status = _status_value(guard_member)
+        if guard_status not in ("creator", "administrator"):
+            return False, "ربات GUARD باید در گروه مدیر باشد."
+        if guard_status == "administrator" and not (
+            getattr(guard_member, "can_delete_messages", False)
+            and getattr(guard_member, "can_restrict_members", False)
+        ):
+            return False, "به GUARD دسترسی حذف پیام و محدودکردن اعضا بده."
         if "player" in services:
             if not PLAYER_BOT_TOKEN:
                 return False, "اتصال ربات PLAYER هنوز در تنظیمات فروش فعال نشده است."
