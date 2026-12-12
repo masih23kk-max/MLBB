@@ -194,8 +194,8 @@ def review_payment(order_id, actor_id, approve, subscription_expires_at=None):
                     "VALUES (?, ?, 'approved', ?, 'inactive', NULL, ?, ?, CURRENT_TIMESTAMP) "
                     "ON CONFLICT(chat_id, service) DO UPDATE SET "
                     "entitlement_status='approved', subscription_expires_at=excluded.subscription_expires_at, "
-                    "activation_mode='inactive', test_expires_at=NULL, approved_by=excluded.approved_by, "
-                    "updated_by=excluded.updated_by, updated_at=CURRENT_TIMESTAMP",
+                    "approved_by=excluded.approved_by, updated_by=excluded.updated_by, "
+                    "updated_at=CURRENT_TIMESTAMP",
                     (order["chat_id"], service, expiry_text, actor_id, actor_id),
                 )
                 connection.execute(
