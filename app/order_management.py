@@ -213,3 +213,108 @@ def review_payment(order_id, actor_id, approve, subscription_expires_at=None):
                     (order["chat_id"], service, actor_id, "order_id=%s" % order_id),
                 )
     return {"order_id": order_id, "status": status, "chat_id": order["chat_id"], "services": services}
+
+
+def create_plan(actor_id, plan_code, title, duration_days, amount_minor, currency, services):
+    """Create a priced catalog plan; only the configured owner can manage plans."""
+    _require_owner(actor_id)
+    if not isinstance(plan_code, str) or not plan_code.strip() or len(plan_code) > 64:
+        raise ValueError("plan_code must contain 1-64 characters")
+    if not isinstance(title, str) or not title.strip() or len(title.strip()) > 100:
+        raise ValueError("title must contain 1-100 characters")
+    if type(duration_days) is not int or not 1 <= duration_days <= 3650:
+        raise ValueError("duration_days must be between 1 and 3650")
+    if type(amount_minor) is not int or amount_minor <= 0:
+        raise ValueError("amount_minor must be a positive integer")
+    currency = str(currency).upper()
+    if currency not in _CURRENCIES:
+        raise ValueError("currency must be IRR, IRT, or USD")
+    services = _validate_services(services)
+    with get_connection() as connection:
+        connection.execute(
+            "INSERT INTO plan_catalog (plan_code, title, duration_days, amount_minor, currency) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (plan_code.strip().lower(), title.strip(), duration_days, amount_minor, currency),
+        )
+        connection.executemany(
+            "INSERT INTO plan_catalog_services (plan_code, service) VALUES (?, ?)",
+            [(plan_code.strip().lower(), service) for service in services],
+        )
+    return plan_code.strip().lower()
+
+
+def set_plan_active(actor_id, plan_code, active):
+    """Enable or disable a catalog plan without changing existing orders."""
+    _require_owner(actor_id)
+    if type(active) is not bool:
+        raise ValueError("active must be a boolean")
+    if not isinstance(plan_code, str) or not plan_code.strip():
+        raise ValueError("plan_code is required")
+    with get_connection() as connection:
+        cursor = connection.execute(
+            "UPDATE plan_catalog SET is_active=? WHERE plan_code=?",
+            (1 if active else 0, plan_code.strip().lower()),
+        )
+        if cursor.rowcount != 1:
+            raise OrderError("Plan does not exist.")
+    return active
+
+
+def list_active_plans():
+    """Return public catalog entries with their configured prices and services."""
+    with get_connection() as connection:
+        rows = connection.execute(
+            "SELECT plan_code, title, duration_days, amount_minor, currency "
+            "FROM plan_catalog WHERE is_active=1 ORDER BY amount_minor, plan_code"
+        ).fetchall()
+        plans = []
+        for row in rows:
+            item = dict(row)
+            item["services"] = [
+                entry["service"] for entry in connection.execute(
+                    "SELECT service FROM plan_catalog_services WHERE plan_code=? ORDER BY service",
+                    (item["plan_code"],),
+                ).fetchall()
+            ]
+            plans.append(item)
+    return plans
+
+
+def create_order_from_plan(customer_id, chat_id, plan_code):
+    """Create an order from the current active catalog price, never client input."""
+    if type(customer_id) is not int or customer_id <= 0:
+        raise ValueError("customer_id must be a positive Telegram user ID")
+    _validate_chat_id(chat_id)
+    if not isinstance(plan_code, str) or not plan_code.strip():
+        raise ValueError("plan_code is required")
+    normalized_code = plan_code.strip().lower()
+    with get_connection() as connection:
+        plan = connection.execute(
+            "SELECT plan_code, amount_minor, currency FROM plan_catalog "
+            "WHERE plan_code=? AND is_active=1",
+            (normalized_code,),
+        ).fetchone()
+        if plan is None:
+            raise OrderError("Plan does not exist or is not currently available.")
+        services = [
+            row["service"] for row in connection.execute(
+                "SELECT service FROM plan_catalog_services WHERE plan_code=? ORDER BY service",
+                (normalized_code,),
+            ).fetchall()
+        ]
+        if not services:
+            raise OrderError("Plan has no services configured.")
+        connection.execute(
+            "INSERT OR IGNORE INTO groups (chat_id, title) VALUES (?, '')", (chat_id,)
+        )
+        cursor = connection.execute(
+            "INSERT INTO purchase_orders "
+            "(customer_id, chat_id, plan_code, amount_minor, currency) VALUES (?, ?, ?, ?, ?)",
+            (customer_id, chat_id, plan["plan_code"], plan["amount_minor"], plan["currency"]),
+        )
+        order_id = cursor.lastrowid
+        connection.executemany(
+            "INSERT INTO purchase_order_services (order_id, service) VALUES (?, ?)",
+            [(order_id, service) for service in services],
+        )
+    return order_id
