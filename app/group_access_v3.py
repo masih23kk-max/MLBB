@@ -5,6 +5,7 @@ migration can be validated before either bot entry point is switched over.
 Register AllowedGroupMiddleware as dispatcher.update.outer_middleware(...).
 """
 import logging
+import sqlite3
 
 from app.config import ALLOWED_GROUP_ID, ALLOWED_GROUP_IDS, OWNER_TELEGRAM_ID
 from app.group_access_common import is_allowed_group as _is_allowed_group
@@ -100,9 +101,14 @@ class AllowedGroupMiddleware:
             and str(text or "").split(maxsplit=1)[0].split("@", 1)[0].lower()
             in ("/plans", "/buy", "/receipt")
         )
+        try:
+            group_authorized = is_allowed_group(chat_id, self.service)
+        except sqlite3.Error:
+            logger.exception("Database unavailable while checking group entitlement")
+            group_authorized = False
         authorized = (
             owner_command or owner_payment_command or customer_private_command
-            or is_allowed_group(chat_id, self.service)
+            or group_authorized
         )
 
         if (
