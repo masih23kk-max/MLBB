@@ -161,6 +161,34 @@ class AllowedGroupMiddlewareV3Tests(unittest.TestCase):
         self.assertEqual(result, 'handled')
         self.assertEqual(len(called), 1)
 
+    def test_owner_payment_command_is_allowed_only_in_private_chat(self):
+        owner = SimpleNamespace(id=987654321)
+        private = SimpleNamespace(id=987654321, type="private")
+        message = SimpleNamespace(
+            chat=private, from_user=owner, sender_chat=None, text="/payments"
+        )
+        update = self.make_update(message=message)
+        with patch.object(group_access_v3, "OWNER_TELEGRAM_ID", 987654321), patch.object(
+            group_access_v3, "is_owner", return_value=True
+        ):
+            result, called = self.invoke(update)
+        self.assertEqual(result, "handled")
+        self.assertEqual(len(called), 1)
+
+    def test_non_owner_private_payment_command_is_dropped(self):
+        message = SimpleNamespace(
+            chat=SimpleNamespace(id=12345, type="private"),
+            from_user=SimpleNamespace(id=987654322),
+            sender_chat=None, text="/payments",
+        )
+        update = self.make_update(message=message)
+        with patch.object(group_access_v3, "OWNER_TELEGRAM_ID", 987654321), patch.object(
+            group_access_v3, "is_owner", return_value=False
+        ):
+            result, called = self.invoke(update)
+        self.assertIsNone(result)
+        self.assertEqual(called, [])
+
     def test_allowlist_rejects_bool_and_non_integer_chat_ids(self):
         self.assertFalse(group_access_v3.is_allowed_group(True))
         self.assertFalse(group_access_v3.is_allowed_group("-1001234567890"))
