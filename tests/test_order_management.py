@@ -105,6 +105,31 @@ class OrderManagementTests(unittest.TestCase):
             status = db.execute("SELECT status FROM purchase_orders WHERE id=?", (order_id,)).fetchone()
         self.assertIsNone(access)
         self.assertEqual(status["status"], "rejected")
+        with database.get_connection() as db:
+            audit = db.execute(
+                "SELECT service, action, actor_id, details FROM group_service_audit "
+                "WHERE chat_id=? ORDER BY id", (self.chat,)
+            ).fetchall()
+        self.assertEqual(
+            [tuple(row) for row in audit],
+            [("player", "payment_rejected", self.owner, "order_id=%s" % order_id)],
+        )
+
+    def test_approval_audits_each_ordered_service(self):
+        order_id = self.make_submitted_order(("guard", "player"))
+        orders.review_payment(order_id, self.owner, True, self.future_expiry())
+        with database.get_connection() as db:
+            audit = db.execute(
+                "SELECT service, action, actor_id, details FROM group_service_audit "
+                "WHERE chat_id=? ORDER BY service", (self.chat,)
+            ).fetchall()
+        self.assertEqual(
+            [tuple(row) for row in audit],
+            [
+                ("guard", "payment_approved", self.owner, "order_id=%s" % order_id),
+                ("player", "payment_approved", self.owner, "order_id=%s" % order_id),
+            ],
+        )
 
     def test_payment_cannot_be_reviewed_twice(self):
         order_id = self.make_submitted_order(("guard",))
