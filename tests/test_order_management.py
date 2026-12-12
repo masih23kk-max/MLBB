@@ -92,7 +92,7 @@ class OrderManagementTests(unittest.TestCase):
 
     def test_payment_cannot_be_reviewed_twice(self):
         order_id = self.make_submitted_order(("guard",))
-        orders.review_payment(order_id, self.owner, True)
+        orders.review_payment(order_id, self.owner, True, self.future_expiry())
         with self.assertRaises(orders.OrderError):
             orders.review_payment(order_id, self.owner, False)
 
