@@ -1,0 +1,72 @@
+"""Owner-only Telegram group activation command handling."""
+import logging
+from app.config import OWNER_TELEGRAM_ID
+from app.group_entitlements import (
+    OwnerAuthorizationError, EntitlementError, activate_group_service,
+    activate_group_services, deactivate_group_service, get_test_duration,
+    is_owner, parse_owner_activation_command, set_test_duration,
+)
+logger = logging.getLogger(__name__)
+
+class OwnerActivationFilter:
+    """Match exact owner-authored activation phrases in group messages."""
+    async def __call__(self, message):
+        chat = getattr(message, "chat", None)
+        sender = getattr(message, "from_user", None)
+        return bool(OWNER_TELEGRAM_ID is not None and chat is not None
+            and getattr(chat, "type", None) in ("group", "supergroup")
+            and getattr(message, "sender_chat", None) is None
+            and is_owner(getattr(sender, "id", None))
+            and parse_owner_activation_command(getattr(message, "text", None)) is not None)
+
+async def handle_owner_activation_message(message):
+    """Execute one parsed owner command scoped to the current group."""
+    chat_id, actor_id = message.chat.id, message.from_user.id
+    parsed = parse_owner_activation_command(message.text)
+    if parsed is None or not is_owner(actor_id):
+        return
+    action, service, value = parsed
+    try:
+        if action == "set_test_duration":
+            set_test_duration(chat_id, actor_id, value)
+            await message.answer("مدت تست این گروه روی {} تنظیم شد. اکنون فرمان تست سرویس را بفرست.".format(_format_duration(value)))
+            return
+        if action in ("activate", "activate_both"):
+            services = ("guard", "player") if action == "activate_both" else (service,)
+            duration = get_test_duration(chat_id) if value == "test" else None
+            if action == "activate_both":
+                activate_group_services(chat_id, services, actor_id, mode=value, test_duration_seconds=duration)
+            else:
+                activate_group_service(chat_id, service, actor_id, mode=value, test_duration_seconds=duration)
+            labels = " و ".join(_service_label(item) for item in services)
+            if value == "test":
+                await message.answer("دسترسی آزمایشی {} برای {} فعال شد.".format(labels, _format_duration(duration)))
+            else:
+                await message.answer("دسترسی {} برای این گروه فعال شد.".format(labels))
+            return
+        if action in ("deactivate", "deactivate_both"):
+            services = ("guard", "player") if action == "deactivate_both" else (service,)
+            for item in services:
+                deactivate_group_service(chat_id, item, actor_id)
+            await message.answer("دسترسی {} در این گروه خاموش شد؛ تنظیمات و اطلاعات ذخیره‌شده باقی ماند.".format(" و ".join(_service_label(item) for item in services)))
+    except OwnerAuthorizationError:
+        logger.warning("Rejected non-owner activation attempt in chat %s", chat_id)
+        await message.answer("این فرمان فقط برای مالک اصلی سامانه مجاز است.")
+    except (EntitlementError, ValueError) as exc:
+        await message.answer("فعال‌سازی انجام نشد: {}".format(str(exc)))
+    except Exception:
+        logger.exception("Owner activation command failed in chat %s", chat_id)
+        await message.answer("انجام عملیات ممکن نشد؛ خطای داخلی ثبت شد.")
+
+def _service_label(service):
+    return "گارد" if service == "guard" else "پلیر"
+
+def _format_duration(seconds):
+    if seconds % 86400 == 0:
+        return "{} روز".format(seconds // 86400)
+    if seconds % 3600 == 0:
+        return "{} ساعت".format(seconds // 3600)
+    if seconds % 60 == 0:
+        return "{} دقیقه".format(seconds // 60)
+    return "{} ثانیه".format(seconds)
+

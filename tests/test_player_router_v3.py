@@ -47,7 +47,7 @@ class PlayerRouterV3Tests(unittest.TestCase):
         dispatcher.include_router(self.router)
         self.assertIs(self.router.parent_router, dispatcher)
         self.assertEqual(self.router.name, "mlbb_player")
-        self.assertEqual(len(self.router.message.handlers), 10)
+        self.assertEqual(len(self.router.message.handlers), 11)
 
     def test_start_help_preserves_command_documentation(self):
         message = self.make_message("/start")

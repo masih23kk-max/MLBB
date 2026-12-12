@@ -4,7 +4,7 @@ import logging
 import time
 
 from app import player_storage
-from app.group_access_common import is_configured_group as is_allowed_group
+from app.group_access_common import is_configured_group as _is_configured_group
 from app.player_engine import (
     PlayerEngineHealthError,
     get_engine_capture_statuses,
@@ -13,6 +13,10 @@ from app.player_engine import (
 
 
 logger = logging.getLogger(__name__)
+
+
+def is_allowed_group(chat_id):
+    return _is_configured_group(chat_id, 'player')
 
 
 class PlayerController:

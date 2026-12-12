@@ -155,6 +155,27 @@ class GroupEntitlementTests(unittest.TestCase):
         )
         self.assertIsNone(access.parse_owner_activation_command("/add audio url title"))
 
+    def test_test_duration_is_persisted_and_used_by_activation(self):
+        access.approve_group_service(self.chat, 'guard', self.owner, now=self.now)
+        access.set_test_duration(self.chat, self.owner, 3 * 86400)
+        result = access.activate_group_service(self.chat, 'guard', self.owner, mode='test', now=self.now)
+        self.assertEqual(result['test_expires_at'], (self.now + timedelta(days=3)).isoformat(timespec='seconds'))
+        self.assertEqual(access.get_test_duration(self.chat), 3 * 86400)
+
+    def test_both_services_activation_is_atomic(self):
+        access.approve_group_service(self.chat, 'guard', self.owner, now=self.now)
+        with self.assertRaises(access.EntitlementError):
+            access.activate_group_services(self.chat, ('guard', 'player'), self.owner, now=self.now)
+        self.assertFalse(access.is_group_service_active(self.chat, 'guard', self.now))
+        self.assertFalse(access.is_group_service_active(self.chat, 'player', self.now))
+
+    def test_both_services_activate_together_when_both_approved(self):
+        access.approve_group_service(self.chat, 'guard', self.owner, now=self.now)
+        access.approve_group_service(self.chat, 'player', self.owner, now=self.now)
+        access.activate_group_services(self.chat, ('guard', 'player'), self.owner, now=self.now)
+        self.assertTrue(access.is_group_service_active(self.chat, 'guard', self.now))
+        self.assertTrue(access.is_group_service_active(self.chat, 'player', self.now))
+
     def test_test_duration_is_bounded(self):
         with self.assertRaises(ValueError):
             access.parse_owner_activation_command("مدت تست 0 روز")

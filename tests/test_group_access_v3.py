@@ -152,6 +152,15 @@ class AllowedGroupMiddlewareV3Tests(unittest.TestCase):
         self.assertIsNone(result)
         self.assertEqual(called, [])
 
+    def test_owner_activation_message_can_reach_router_before_entitlement(self):
+        owner = SimpleNamespace(id=987654321)
+        message = SimpleNamespace(chat=self.denied, from_user=owner, sender_chat=None, text='گارد فعال')
+        update = self.make_update(message=message)
+        with patch.object(group_access_v3, 'OWNER_TELEGRAM_ID', 987654321), patch.object(group_access_v3, 'is_owner', return_value=True), patch.object(group_access_v3, 'parse_owner_activation_command', return_value=('activate', 'guard', 'active')):
+            result, called = self.invoke(update)
+        self.assertEqual(result, 'handled')
+        self.assertEqual(len(called), 1)
+
     def test_allowlist_rejects_bool_and_non_integer_chat_ids(self):
         self.assertFalse(group_access_v3.is_allowed_group(True))
         self.assertFalse(group_access_v3.is_allowed_group("-1001234567890"))
