@@ -37,6 +37,21 @@ class OwnerActivationFilterTests(unittest.TestCase):
         activate.assert_called_once_with(-100123, ("guard", "player"), 123456, mode="active", test_duration_seconds=None)
         self.assertIn("گارد و پلیر", message.answer.await_args.args[0])
 
+
+    def test_both_services_deactivation_uses_atomic_operation(self):
+        message = self.make_message("جفت خاموش")
+        with patch.object(group_activation, "is_owner", return_value=True), patch.object(
+            group_activation, "deactivate_group_services"
+        ) as deactivate, patch.object(
+            group_activation, "deactivate_group_service"
+        ) as deactivate_single:
+            asyncio.run(group_activation.handle_owner_activation_message(message))
+        deactivate.assert_called_once_with(
+            -100123, ("guard", "player"), 123456
+        )
+        deactivate_single.assert_not_called()
+        self.assertIn("گارد و پلیر", message.answer.await_args.args[0])
+
     def test_test_activation_uses_saved_group_duration(self):
         message = self.make_message("تست گارد فعال")
         with patch.object(group_activation, "is_owner", return_value=True), patch.object(group_activation, "get_test_duration", return_value=259200), patch.object(group_activation, "_verify_service_bot_access", new=AsyncMock()), patch.object(group_activation, "activate_group_service") as activate:
