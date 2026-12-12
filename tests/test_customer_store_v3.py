@@ -104,7 +104,7 @@ class CustomerStoreRouterTests(unittest.TestCase):
         callbacks = [handler.callback.__name__ for handler in router.message.handlers]
         self.assertEqual(
             callbacks,
-            ["show_plans", "buy_plan", "receive_receipt"],
+            ["show_plans", "buy_plan", "show_customer_orders", "cancel_customer_order", "receive_receipt"],
         )
 
 
