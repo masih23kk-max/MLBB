@@ -49,6 +49,8 @@ jobs:
         run: python -m unittest discover -s tests -p "test_group_access_v3.py" -v
       - name: Test isolated GUARD router migration
         run: python -m unittest discover -s tests -p "test_guard_router_v3.py" -v
+      - name: Test private owner payment inbox
+        run: python -m unittest discover -s tests -p "test_owner_payments_v3.py" -v
       - name: Test isolated GUARD polling lifecycle
         run: python -m unittest discover -s tests -p "test_guard_bot_v3_lifecycle.py" -v
       - name: Test isolated PLAYER router migration
