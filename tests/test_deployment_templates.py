@@ -71,5 +71,33 @@ class DeploymentTemplateTests(unittest.TestCase):
         self.assertIn("VPS acceptance", guide)
 
 
+    def test_media_proxy_template_binds_loopback_and_denies_non_public_targets(self):
+        proxy = (ROOT / "deploy" / "squid" / "mlbb-media.conf").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("http_port 127.0.0.1:3128", proxy)
+        self.assertIn("acl media_clients src 127.0.0.1/32", proxy)
+        self.assertIn("acl blocked_dst dst", proxy)
+        for network in (
+            "10.0.0.0/8",
+            "100.64.0.0/10",
+            "127.0.0.0/8",
+            "169.254.0.0/16",
+            "172.16.0.0/12",
+            "192.168.0.0/16",
+            "198.18.0.0/15",
+            "224.0.0.0/4",
+            "::1/128",
+            "fc00::/7",
+            "fe80::/10",
+            "ff00::/8",
+        ):
+            self.assertIn(network, proxy)
+        self.assertLess(proxy.index("http_access deny blocked_dst"),
+                        proxy.index("http_access allow media_clients"))
+        self.assertIn("http_access deny all", proxy)
+        self.assertIn("cache deny all", proxy)
+
+
 if __name__ == "__main__":
     unittest.main()
