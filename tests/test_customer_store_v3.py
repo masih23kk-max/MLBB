@@ -2,7 +2,7 @@
 import asyncio
 import unittest
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import aiogram
 
@@ -98,6 +98,31 @@ class CustomerStoreRouterTests(unittest.TestCase):
         )
         self.assertFalse(allowed)
         self.assertIn("مدیر گروه", reason)
+
+    def test_receipt_submission_notifies_configured_owner(self):
+        router = self.module.create_customer_store_router()
+        handler = next(
+            item.callback for item in router.message.handlers
+            if item.callback.__name__ == "receive_receipt"
+        )
+        message = SimpleNamespace(
+            chat=SimpleNamespace(type="private", id=12345),
+            from_user=SimpleNamespace(id=12345, is_bot=False),
+            caption="/receipt 17 paid",
+            document=SimpleNamespace(file_id="receipt-document-id"),
+            photo=[],
+            bot=SimpleNamespace(send_message=AsyncMock()),
+            answer=AsyncMock(),
+        )
+        with patch.object(self.module, "OWNER_TELEGRAM_ID", 987654321), patch.object(
+            self.module, "submit_payment"
+        ) as submit:
+            asyncio.run(handler(message))
+        submit.assert_called_once_with(17, 12345, "receipt-document-id", "paid")
+        message.bot.send_message.assert_awaited_once()
+        self.assertEqual(
+            message.bot.send_message.await_args.args[0], 987654321
+        )
 
     def test_buy_rejects_malformed_negative_group_id(self):
         router = self.module.create_customer_store_router()
