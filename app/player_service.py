@@ -11,6 +11,7 @@ from pathlib import Path
 
 from app.config import (
     ALLOWED_GROUP_IDS,
+    OWNER_TELEGRAM_ID,
     PLAYER_API_HASH,
     PLAYER_API_ID,
     PLAYER_SESSION_PATH,
@@ -203,9 +204,9 @@ async def run_service(client, calls, wait_fn=None, controller=None):
 
 
 async def async_main():
-    if not ALLOWED_GROUP_IDS:
+    if OWNER_TELEGRAM_ID is None and not ALLOWED_GROUP_IDS:
         raise RuntimeError(
-            "ALLOWED_GROUP_IDS must be configured before starting MLBB PLAYER service"
+            "Set OWNER_TELEGRAM_ID or configure ALLOWED_GROUP_IDS before starting PLAYER"
         )
     initialize_database()
     client, calls = build_runtime(
