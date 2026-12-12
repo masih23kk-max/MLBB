@@ -4,6 +4,8 @@ The module stores Telegram file IDs rather than downloading customer receipts.
 Payment approval and entitlement creation happen in one SQLite transaction.
 """
 from datetime import datetime, timedelta, timezone
+import re
+import sqlite3
 
 from app.config import OWNER_TELEGRAM_ID
 from app.database import get_connection
@@ -45,8 +47,11 @@ def create_order(customer_id, chat_id, services, plan_code, amount_minor, curren
         raise ValueError("customer_id must be a positive Telegram user ID")
     _validate_chat_id(chat_id)
     services = _validate_services(services)
-    if not isinstance(plan_code, str) or not plan_code.strip() or len(plan_code) > 64:
-        raise ValueError("plan_code must contain 1-64 characters")
+    if not isinstance(plan_code, str):
+        raise ValueError("plan_code must contain 1-64 lowercase letters, digits, hyphens, or underscores")
+    plan_code = plan_code.strip().lower()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", plan_code):
+        raise ValueError("plan_code must contain 1-64 lowercase letters, digits, hyphens, or underscores")
     if type(amount_minor) is not int or amount_minor <= 0:
         raise ValueError("amount_minor must be a positive integer")
     currency = str(currency).upper()
@@ -282,17 +287,20 @@ def create_plan(actor_id, plan_code, title, duration_days, amount_minor, currenc
     if currency not in _CURRENCIES:
         raise ValueError("currency must be IRR, IRT, or USD")
     services = _validate_services(services)
-    with get_connection() as connection:
-        connection.execute(
-            "INSERT INTO plan_catalog (plan_code, title, duration_days, amount_minor, currency) "
-            "VALUES (?, ?, ?, ?, ?)",
-            (plan_code.strip().lower(), title.strip(), duration_days, amount_minor, currency),
-        )
-        connection.executemany(
-            "INSERT INTO plan_catalog_services (plan_code, service) VALUES (?, ?)",
-            [(plan_code.strip().lower(), service) for service in services],
-        )
-    return plan_code.strip().lower()
+    try:
+        with get_connection() as connection:
+            connection.execute(
+                "INSERT INTO plan_catalog (plan_code, title, duration_days, amount_minor, currency) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (plan_code, title.strip(), duration_days, amount_minor, currency),
+            )
+            connection.executemany(
+                "INSERT INTO plan_catalog_services (plan_code, service) VALUES (?, ?)",
+                [(plan_code, service) for service in services],
+            )
+    except sqlite3.IntegrityError as exc:
+        raise OrderError("Plan code already exists or violates catalog constraints.") from exc
+    return plan_code
 
 
 def set_plan_active(actor_id, plan_code, active):
