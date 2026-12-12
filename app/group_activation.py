@@ -8,6 +8,13 @@ from app.group_entitlements import (
 )
 logger = logging.getLogger(__name__)
 
+def _is_activation_candidate(text):
+    try:
+        return parse_owner_activation_command(text) is not None
+    except ValueError:
+        return str(text or '').strip().startswith('مدت تست')
+
+
 class OwnerActivationFilter:
     """Match exact owner-authored activation phrases in group messages."""
     async def __call__(self, message):
@@ -17,16 +24,18 @@ class OwnerActivationFilter:
             and getattr(chat, "type", None) in ("group", "supergroup")
             and getattr(message, "sender_chat", None) is None
             and is_owner(getattr(sender, "id", None))
-            and parse_owner_activation_command(getattr(message, "text", None)) is not None)
+            and _is_activation_candidate(getattr(message, "text", None)))
 
 async def handle_owner_activation_message(message):
     """Execute one parsed owner command scoped to the current group."""
     chat_id, actor_id = message.chat.id, message.from_user.id
-    parsed = parse_owner_activation_command(message.text)
-    if parsed is None or not is_owner(actor_id):
+    if not is_owner(actor_id):
         return
-    action, service, value = parsed
     try:
+        parsed = parse_owner_activation_command(message.text)
+        if parsed is None:
+            return
+        action, service, value = parsed
         if action == "set_test_duration":
             set_test_duration(chat_id, actor_id, value)
             await message.answer("مدت تست این گروه روی {} تنظیم شد. اکنون فرمان تست سرویس را بفرست.".format(_format_duration(value)))
@@ -49,6 +58,8 @@ async def handle_owner_activation_message(message):
             for item in services:
                 deactivate_group_service(chat_id, item, actor_id)
             await message.answer("دسترسی {} در این گروه خاموش شد؛ تنظیمات و اطلاعات ذخیره‌شده باقی ماند.".format(" و ".join(_service_label(item) for item in services)))
+    except ValueError as exc:
+        await message.answer("مدت تست معتبر نیست: {}".format(str(exc)))
     except OwnerAuthorizationError:
         logger.warning("Rejected non-owner activation attempt in chat %s", chat_id)
         await message.answer("این فرمان فقط برای مالک اصلی سامانه مجاز است.")
