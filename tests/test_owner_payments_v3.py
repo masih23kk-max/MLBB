@@ -71,8 +71,8 @@ class OwnerPaymentsRouterTests(unittest.TestCase):
         ):
             asyncio.run(handler(message))
         rendered = message.answer.await_args.args[0]
-        self.assertIn("\\n", rendered)
-        self.assertNotIn("\\\\n", rendered)
+        self.assertIn("\n", rendered)
+        self.assertNotIn("\\n", rendered)
 
     def test_catalog_add_usage_uses_real_line_break(self):
         import asyncio
@@ -89,8 +89,8 @@ class OwnerPaymentsRouterTests(unittest.TestCase):
         with patch.object(self.module, "OWNER_TELEGRAM_ID", 12345):
             asyncio.run(handler(message))
         rendered = message.answer.await_args.args[0]
-        self.assertIn("\\n", rendered)
-        self.assertNotIn("\\\\n", rendered)
+        self.assertIn("\n", rendered)
+        self.assertNotIn("\\n", rendered)
 
     def test_router_registers_only_three_owner_commands(self):
         router = self.module.create_owner_payments_router()
