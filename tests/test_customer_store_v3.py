@@ -1,0 +1,87 @@
+"""Tests for the private customer store router."""
+import asyncio
+import unittest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import aiogram
+
+
+@unittest.skipUnless(
+    aiogram.__version__.split(".", 1)[0] == "3",
+    "Customer store router is tested in the isolated aiogram 3 job",
+)
+class CustomerStoreRouterTests(unittest.TestCase):
+    def setUp(self):
+        from app import customer_store_v3
+        self.module = customer_store_v3
+
+    def make_message(self, chat_type="private", user_id=12345):
+        return SimpleNamespace(
+            chat=SimpleNamespace(type=chat_type),
+            from_user=SimpleNamespace(id=user_id, is_bot=False) if user_id is not None else None,
+        )
+
+    def test_private_customer_identity_is_required(self):
+        self.assertTrue(self.module._is_private_customer(self.make_message()))
+        self.assertFalse(
+            self.module._is_private_customer(self.make_message(chat_type="group"))
+        )
+        self.assertFalse(
+            self.module._is_private_customer(self.make_message(user_id=None))
+        )
+
+    def test_group_status_values_support_aiogram_enums_and_strings(self):
+        self.assertEqual(
+            self.module._status_value(SimpleNamespace(status="administrator")),
+            "administrator",
+        )
+        self.assertEqual(
+            self.module._status_value(
+                SimpleNamespace(status=SimpleNamespace(value="creator"))
+            ),
+            "creator",
+        )
+
+    def test_buyer_must_be_group_admin_and_guard_must_be_present(self):
+        message = SimpleNamespace(
+            from_user=SimpleNamespace(id=12345),
+            bot=SimpleNamespace(
+                get_chat_member=AsyncMock(side_effect=[
+                    SimpleNamespace(status="administrator"),
+                    SimpleNamespace(status="member"),
+                ]),
+                get_me=AsyncMock(return_value=SimpleNamespace(id=999)),
+            ),
+        )
+        allowed, reason = asyncio.run(
+            self.module._verify_group_purchase_access(message, -100123, ("guard",))
+        )
+        self.assertTrue(allowed)
+        self.assertEqual(reason, "")
+
+    def test_non_admin_cannot_create_group_order(self):
+        message = SimpleNamespace(
+            from_user=SimpleNamespace(id=12345),
+            bot=SimpleNamespace(
+                get_chat_member=AsyncMock(return_value=SimpleNamespace(status="member")),
+                get_me=AsyncMock(return_value=SimpleNamespace(id=999)),
+            ),
+        )
+        allowed, reason = asyncio.run(
+            self.module._verify_group_purchase_access(message, -100123, ("guard",))
+        )
+        self.assertFalse(allowed)
+        self.assertIn("مدیر گروه", reason)
+
+    def test_router_registers_private_customer_workflows(self):
+        router = self.module.create_customer_store_router()
+        callbacks = [handler.callback.__name__ for handler in router.message.handlers]
+        self.assertEqual(
+            callbacks,
+            ["show_plans", "buy_plan", "receive_receipt"],
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
