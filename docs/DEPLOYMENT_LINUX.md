@@ -60,6 +60,20 @@ live under `/var/lib/mlbb`, a systemd-managed state directory with mode 0700.
    `ALLOWED_GROUP_IDS` list is used only when owner mode is not configured; do
    not use it as a substitute for purchase approval.
 
+   The GUARD bot also exposes a private owner-only payment inbox. Open a private
+   chat with GUARD using the account whose numeric ID is configured above:
+   - `/payments` lists submitted receipts and sends each available receipt file
+     back as a document with its order/customer/group/service details.
+   - `/approve ORDER_ID DAYS` approves that order for 1–3650 days. Approval
+     grants only the ordered service entitlements; it does not activate bots.
+   - `/reject ORDER_ID` rejects the submitted receipt without granting access.
+
+   These commands are restricted to the configured owner ID and private chats.
+   The customer-facing order creation and receipt-submission interface is not
+   yet wired into a finished storefront; orders currently need to be created
+   through the order-management API. Do not advertise self-service purchasing
+   as available until that interface is implemented and tested.
+
 6. Before enabling any bot service, run the non-destructive Telegram preflight.
    Load the protected environment file into the current shell, then execute the
    check from the repository root:
