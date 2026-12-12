@@ -13,8 +13,11 @@ from app.config import OWNER_TELEGRAM_ID
 from app.order_management import (
     OrderAuthorizationError,
     OrderError,
+    create_plan,
+    list_active_plans,
     list_pending_payments,
     review_payment,
+    set_plan_active,
 )
 
 
@@ -72,6 +75,81 @@ def create_owner_payments_router():
                 await message.answer_document(document=file_id, caption=caption)
             else:
                 await message.answer(caption + "\nرسید فایل‌شده‌ای برای این سفارش ثبت نشده است.")
+
+
+    @router.message(Command("catalog"))
+    async def show_catalog(message: Message):
+        if not _is_owner_private(message):
+            return
+        plans = list_active_plans()
+        if not plans:
+            await message.answer("کاتالوگ خالی است. برای افزودن پلن از /catalog_add استفاده کن.")
+            return
+        lines = ["پلن‌های فعال:"]
+        for plan in plans:
+            lines.append(
+                "{code} | {title} | {days} روز | {amount} {currency} | {services}".format(
+                    code=plan["plan_code"], title=plan["title"],
+                    days=plan["duration_days"], amount=plan["amount_minor"],
+                    currency=plan["currency"], services="، ".join(plan["services"]),
+                )
+            )
+        await message.answer("\\n".join(lines))
+
+    @router.message(Command("catalog_add"))
+    async def add_catalog_plan(message: Message):
+        if not _is_owner_private(message):
+            return
+        parts = (message.text or "").split(maxsplit=6)
+        if len(parts) != 7:
+            await message.answer(
+                "قالب: /catalog_add CODE DAYS AMOUNT CURRENCY SERVICES TITLE\\n"
+                "نمونه قالب: /catalog_add guard30 30 750000 IRT guard عنوان_پلن"
+            )
+            return
+        _, code, days_text, amount_text, currency, services_text, title = parts
+        try:
+            if not days_text.isdigit() or not amount_text.isdigit():
+                raise ValueError("روز و مبلغ باید عدد صحیح باشند.")
+            services = tuple(item.strip().lower() for item in services_text.split(","))
+            create_plan(
+                OWNER_TELEGRAM_ID, code, title.replace("_", " "),
+                int(days_text), int(amount_text), currency, services,
+            )
+        except (OrderError, OrderAuthorizationError, ValueError) as exc:
+            await message.answer("پلن ایجاد نشد: {}".format(exc))
+            return
+        await message.answer("پلن {} ایجاد شد و در فهرست خرید قرار گرفت.".format(code.lower()))
+
+    @router.message(Command("catalog_on"))
+    async def enable_catalog_plan(message: Message):
+        if not _is_owner_private(message):
+            return
+        parts = (message.text or "").split()
+        if len(parts) != 2:
+            await message.answer("قالب: /catalog_on CODE")
+            return
+        try:
+            set_plan_active(OWNER_TELEGRAM_ID, parts[1], True)
+        except (OrderError, OrderAuthorizationError, ValueError) as exc:
+            await message.answer("فعال‌سازی پلن انجام نشد: {}".format(exc))
+            return
+        await message.answer("پلن {} فعال شد.".format(parts[1]))
+
+    @router.message(Command("catalog_off"))
+    async def disable_catalog_plan(message: Message):
+        if not _is_owner_private(message):
+            return
+        parts = (message.text or "").split()
+        if len(parts) != 2:
+            await message.answer("قالب: /catalog_off CODE")
+            return
+        try:
+            set_plan_active(OWNER_TELEGRAM_ID, parts[1], False)
+        except (OrderError, OrderAuthorizationError, ValueError) as exc:
+            await message.answer("غیرفعال‌سازی پلن انجام نشد: {}".format(exc))
+            return
+        await message.answer("پلن {} از فهرست خرید حذف شد؛ سفارش‌های قبلی تغییر نمی‌کنند.".format(parts[1]))
 
     @router.message(Command("approve"))
     async def approve_payment(message: Message):
