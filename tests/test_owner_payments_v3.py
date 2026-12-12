@@ -24,7 +24,7 @@ class OwnerPaymentsRouterTests(unittest.TestCase):
         )
 
     def test_only_configured_owner_in_private_chat_is_authorized(self):
-        with patch.object(owner_payments_v3, "OWNER_TELEGRAM_ID", 12345):
+        with patch.object(self.module, "OWNER_TELEGRAM_ID", 12345):
             self.assertTrue(self.module._is_owner_private(self.make_message()))
             self.assertFalse(
                 self.module._is_owner_private(
@@ -43,7 +43,7 @@ class OwnerPaymentsRouterTests(unittest.TestCase):
             )
 
     def test_missing_owner_configuration_denies_all_commands(self):
-        with patch.object(owner_payments_v3, "OWNER_TELEGRAM_ID", None):
+        with patch.object(self.module, "OWNER_TELEGRAM_ID", None):
             self.assertFalse(
                 self.module._is_owner_private(self.make_message())
             )
