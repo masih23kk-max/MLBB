@@ -54,13 +54,25 @@ if [[ "$STATUS" != "403" ]]; then
   exit 1
 fi
 
-# HTTPS CONNECT to a non-443 destination must be rejected before tunnelling.
-CONNECT_STATUS="$(curl --silent --show-error --noproxy "" \
-  --proxy "http://127.0.0.1:$PROXY_PORT" \
-  --connect-timeout 2 --max-time 3 \
-  --proxytunnel "https://127.0.0.1:$ORIGIN_PORT/" \
-  -o /dev/null -w "%{http_code}" 2>/dev/null || true)"
-if [[ "$CONNECT_STATUS" != "403" ]]; then
+# Send CONNECT directly so the proxy's HTTP status can be checked even
+# though curl reports a failed tunnel as status 000.
+CONNECT_STATUS="$(python3 - "$PROXY_PORT" "$ORIGIN_PORT" <<'PY'
+import socket
+import sys
+
+proxy_port, origin_port = map(int, sys.argv[1:])
+with socket.create_connection(("127.0.0.1", proxy_port), timeout=3) as sock:
+    request = (
+        f"CONNECT 127.0.0.1:{origin_port} HTTP/1.1\\r\\n"
+        f"Host: 127.0.0.1:{origin_port}\\r\\n"
+        "Proxy-Connection: close\\r\\n\\r\\n"
+    )
+    sock.sendall(request.encode("ascii"))
+    response = sock.recv(4096).decode("iso-8859-1", errors="replace")
+    print(response.splitlines()[0] if response else "NO RESPONSE")
+PY
+)"
+if [[ "$CONNECT_STATUS" != "HTTP/1.1 403 Forbidden" && "$CONNECT_STATUS" != "HTTP/1.0 403 Forbidden" ]]; then
   echo "Expected Squid to deny CONNECT to non-443 port with 403; got '${CONNECT_STATUS:-no response}'"
   cat "$TMP_DIR/squid.log"
   exit 1
