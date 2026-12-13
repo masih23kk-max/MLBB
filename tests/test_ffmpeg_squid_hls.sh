@@ -128,18 +128,18 @@ env -u no_proxy -u NO_PROXY ffmpeg -hide_banner -loglevel error \
 # Every generated segment must appear in Squid's access log, not just the
 # top-level playlist. This checks HLS child-resource retrieval behavior.
 ACCESS_LOG="$TMP_DIR/squid-access.log"
-grep -q "playlist.m3u8" "$ACCESS_LOG" || {
+sudo grep -q "playlist.m3u8" "$ACCESS_LOG" || {
   echo "Squid did not record the HLS playlist request."
-  cat "$ACCESS_LOG"
+  sudo cat "$ACCESS_LOG"
   exit 1
 }
 SEGMENT_COUNT=0
 for segment in "$TMP_DIR"/segment*.ts; do
   [[ -f "$segment" ]] || continue
   name="$(basename "$segment")"
-  if ! grep -q "$name" "$ACCESS_LOG"; then
+  if ! sudo grep -q "$name" "$ACCESS_LOG"; then
     echo "Squid did not record HLS child segment: $name"
-    cat "$ACCESS_LOG"
+    sudo cat "$ACCESS_LOG"
     exit 1
   fi
   SEGMENT_COUNT=$((SEGMENT_COUNT + 1))
@@ -158,9 +158,9 @@ if env -u no_proxy -u NO_PROXY ffprobe -v error -http_proxy "http://127.0.0.1:$P
   echo "FFprobe unexpectedly succeeded after redirecting to loopback."
   exit 1
 fi
-if ! grep -E 'TCP_DENIED/403.*127\.0\.0\.1:443|127\.0\.0\.1:443.*TCP_DENIED/403' "$ACCESS_LOG" >/dev/null; then
+if ! sudo grep -E 'TCP_DENIED/403.*127\.0\.0\.1:443|127\.0\.0\.1:443.*TCP_DENIED/403' "$ACCESS_LOG" >/dev/null; then
   echo "Squid did not record a 403 denial for the loopback redirect target."
-  cat "$ACCESS_LOG"
+  sudo cat "$ACCESS_LOG"
   cat "$TMP_DIR/redirect.err"
   exit 1
 fi
