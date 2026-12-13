@@ -78,6 +78,30 @@ if [[ "$CONNECT_STATUS" != "HTTP/1.1 403 Forbidden" && "$CONNECT_STATUS" != "HTT
   exit 1
 fi
 
+# Port 443 is normally permitted for CONNECT, so this separate assertion
+# proves the destination ACL still blocks a private IP over an allowed port.
+PRIVATE_CONNECT_STATUS="$(python3 - "$PROXY_PORT" <<'PY'
+import socket
+import sys
+
+proxy_port = int(sys.argv[1])
+with socket.create_connection(("127.0.0.1", proxy_port), timeout=3) as sock:
+    request = (
+        "CONNECT 127.0.0.1:443 HTTP/1.1\r\n"
+        "Host: 127.0.0.1:443\r\n"
+        "Proxy-Connection: close\r\n\r\n"
+    )
+    sock.sendall(request.encode("ascii"))
+    response = sock.recv(4096).decode("iso-8859-1", errors="replace")
+    print(response.splitlines()[0] if response else "NO RESPONSE")
+PY
+)"
+if [[ "$PRIVATE_CONNECT_STATUS" != "HTTP/1.1 403 Forbidden" && "$PRIVATE_CONNECT_STATUS" != "HTTP/1.0 403 Forbidden" ]]; then
+  echo "Expected Squid to deny CONNECT to loopback port 443 with 403; got '${PRIVATE_CONNECT_STATUS:-no response}'"
+  cat "$TMP_DIR/squid.log"
+  exit 1
+fi
+
 if grep -q "GET /" "$TMP_DIR/origin.log"; then
   echo "The loopback origin unexpectedly received a request."
   cat "$TMP_DIR/origin.log"
