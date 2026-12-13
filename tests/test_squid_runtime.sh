@@ -13,6 +13,7 @@ ORIGIN_PID=""
 
 cleanup() {
   if [[ -n "$SQUID_PID" ]]; then
+    sudo squid -k shutdown -f "$CONFIG" >/dev/null 2>&1 || true
     sudo kill "$SQUID_PID" >/dev/null 2>&1 || true
   fi
   if [[ -n "$ORIGIN_PID" ]]; then
@@ -22,6 +23,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# The package may auto-start its stock service on port 3128 during install.
+# Stop it so this test exercises only the repository's policy configuration.
+sudo systemctl stop squid.service >/dev/null 2>&1 || true
+
 python3 -m http.server "$ORIGIN_PORT" --bind 127.0.0.1 \
   >"$TMP_DIR/origin.log" 2>&1 &
 ORIGIN_PID=$!
@@ -30,11 +35,13 @@ sudo squid -N -f "$CONFIG" >"$TMP_DIR/squid.log" 2>&1 &
 SQUID_PID=$!
 
 for _ in $(seq 1 40); do
-  if curl --silent --show-error --noproxy "" \
-      --proxy "http://127.0.0.1:$PROXY_PORT" \
-      --connect-timeout 1 --max-time 2 \
-      "http://127.0.0.1:$ORIGIN_PORT/" -o "$TMP_DIR/body" \
-      -w "%{http_code}" >"$TMP_DIR/status" 2>/dev/null; then
+  curl --silent --show-error --noproxy "" \
+    --proxy "http://127.0.0.1:$PROXY_PORT" \
+    --connect-timeout 1 --max-time 2 \
+    "http://127.0.0.1:$ORIGIN_PORT/" -o "$TMP_DIR/body" \
+    -w "%{http_code}" >"$TMP_DIR/status" 2>/dev/null || true
+  STATUS="$(cat "$TMP_DIR/status" 2>/dev/null || true)"
+  if [[ "$STATUS" == "403" ]]; then
     break
   fi
   sleep 0.25
