@@ -8,12 +8,23 @@ CONFIG="${GITHUB_WORKSPACE:-$(pwd)}/deploy/squid/mlbb-media.conf"
 ORIGIN_PORT=18765
 PROXY_PORT=3128
 TMP_DIR="$(mktemp -d)"
+TEST_CONFIG="$TMP_DIR/squid.conf"
 SQUID_PID=""
 ORIGIN_PID=""
 
 cleanup() {
   if [[ -n "$SQUID_PID" ]]; then
-    sudo squid -k shutdown -f "$CONFIG" >/dev/null 2>&1 || true
+    sudo squid -k shutdown -f "$TEST_CONFIG" >/dev/null 2>&1 || true
+    for _ in $(seq 1 40); do
+      [[ ! -s "$TMP_DIR/squid.pid" ]] && break
+      sleep 0.25
+    done
+    if [[ -s "$TMP_DIR/squid.pid" ]]; then
+      PID="$(cat "$TMP_DIR/squid.pid" 2>/dev/null || true)"
+      if [[ "$PID" =~ ^[0-9]+$ ]]; then
+        sudo kill "$PID" >/dev/null 2>&1 || true
+      fi
+    fi
     sudo kill "$SQUID_PID" >/dev/null 2>&1 || true
   fi
   if [[ -n "$ORIGIN_PID" ]]; then
@@ -26,12 +37,14 @@ trap cleanup EXIT
 # The package may auto-start its stock service on port 3128 during install.
 # Stop it so this test exercises only the repository's policy configuration.
 sudo systemctl stop squid.service >/dev/null 2>&1 || true
+cp "$CONFIG" "$TEST_CONFIG"
+printf '\npid_filename %s\n' "$TMP_DIR/squid.pid" >> "$TEST_CONFIG"
 
 python3 -m http.server "$ORIGIN_PORT" --bind 127.0.0.1 \
   >"$TMP_DIR/origin.log" 2>&1 &
 ORIGIN_PID=$!
 
-sudo squid -N -f "$CONFIG" >"$TMP_DIR/squid.log" 2>&1 &
+sudo squid -N -f "$TEST_CONFIG" >"$TMP_DIR/squid.log" 2>&1 &
 SQUID_PID=$!
 
 for _ in $(seq 1 40); do
