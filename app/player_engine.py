@@ -5,6 +5,7 @@ and session strings must remain local and must never be committed.
 """
 
 import inspect
+import os
 
 from app import config
 from app.media_source import validate_media_source
@@ -77,6 +78,11 @@ async def play_source(engine, chat_id, source, media_type=None):
     source = validate_media_source(source)
     media_proxy = config.PLAYER_MEDIA_HTTP_PROXY
     if media_proxy:
+        # FFmpeg honors the lowercase no_proxy environment variable even when
+        # -http_proxy is supplied. Clear both spellings so media requests cannot
+        # silently bypass the configured policy proxy for matching hostnames.
+        os.environ["no_proxy"] = ""
+        os.environ["NO_PROXY"] = ""
         if media_type not in ("audio", "video"):
             raise ValueError("media_type must be audio or video when a media proxy is configured")
         try:
