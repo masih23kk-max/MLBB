@@ -7,12 +7,23 @@ CONFIG="${GITHUB_WORKSPACE:-$(pwd)}/deploy/squid/mlbb-media.conf"
 ORIGIN_PORT=18765
 PROXY_PORT=3128
 TMP_DIR="$(mktemp -d)"
+TEST_CONFIG="$TMP_DIR/squid.conf"
 SQUID_PID=""
 ORIGIN_PID=""
 
 cleanup() {
   if [[ -n "$SQUID_PID" ]]; then
-    sudo squid -k shutdown -f "$TMP_DIR/squid.conf" >/dev/null 2>&1 || true
+    sudo squid -k shutdown -f "$TEST_CONFIG" >/dev/null 2>&1 || true
+    for _ in $(seq 1 40); do
+      [[ ! -s "$TMP_DIR/squid.pid" ]] && break
+      sleep 0.25
+    done
+    if [[ -s "$TMP_DIR/squid.pid" ]]; then
+      PID="$(cat "$TMP_DIR/squid.pid" 2>/dev/null || true)"
+      if [[ "$PID" =~ ^[0-9]+$ ]]; then
+        sudo kill "$PID" >/dev/null 2>&1 || true
+      fi
+    fi
     sudo kill "$SQUID_PID" >/dev/null 2>&1 || true
   fi
   if [[ -n "$ORIGIN_PID" ]]; then
@@ -44,13 +55,14 @@ sed \
   -e '/http_access deny blocked_dst/i acl test_origin_dst dst 127.0.0.1/32\nacl test_origin_port port 18765\nhttp_access allow media_clients test_origin_dst test_origin_port' \
   -e "s|access_log stdio:/var/log/squid/mlbb-media-access.log|access_log stdio:$TMP_DIR/squid-access.log|" \
   -e "s|cache_log /var/log/squid/mlbb-media-cache.log|cache_log $TMP_DIR/squid-cache.log|" \
-  "$CONFIG" > "$TMP_DIR/squid.conf"
+  "$CONFIG" > "$TEST_CONFIG"
+printf '\npid_filename %s\n' "$TMP_DIR/squid.pid" >> "$TEST_CONFIG"
 
 # Squid drops privileges to its proxy user when run as root. Make only this
 # ephemeral test directory writable so its two log files can be created.
 chmod 0777 "$TMP_DIR"
 sudo systemctl stop squid.service >/dev/null 2>&1 || true
-sudo squid -N -f "$TMP_DIR/squid.conf" >"$TMP_DIR/squid-runtime.log" 2>&1 &
+sudo squid -N -f "$TEST_CONFIG" >"$TMP_DIR/squid-runtime.log" 2>&1 &
 SQUID_PID=$!
 
 python3 - "$ORIGIN_PORT" "$TMP_DIR" "$TMP_DIR/origin-requests.log" <<'PY' >"$TMP_DIR/origin-server.log" 2>&1 &
