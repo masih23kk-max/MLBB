@@ -97,6 +97,34 @@ class OwnerActivationFilterTests(unittest.TestCase):
             with self.assertRaises(group_activation.EntitlementError):
                 asyncio.run(group_activation._verify_service_bot_access(message, ("player",)))
 
+    def test_failed_service_access_prevents_any_activation(self):
+        message = self.make_message("جفت فعال")
+        with patch.object(group_activation, "is_owner", return_value=True), patch.object(
+            group_activation, "_verify_service_bot_access",
+            new=AsyncMock(side_effect=group_activation.EntitlementError("پلیر عضو گروه نیست")),
+        ) as verify, patch.object(
+            group_activation, "activate_group_services"
+        ) as activate_both, patch.object(
+            group_activation, "activate_group_service"
+        ) as activate_one:
+            asyncio.run(group_activation.handle_owner_activation_message(message))
+        verify.assert_awaited_once_with(message, ("guard", "player"))
+        activate_both.assert_not_called()
+        activate_one.assert_not_called()
+        self.assertIn("عملیات انجام نشد", message.answer.await_args.args[0])
+
+    def test_non_owner_handler_cannot_change_activation(self):
+        message = self.make_message("گارد فعال", user_id=987)
+        with patch.object(group_activation, "is_owner", return_value=False), patch.object(
+            group_activation, "activate_group_service"
+        ) as activate, patch.object(
+            group_activation, "_verify_service_bot_access", new=AsyncMock()
+        ) as verify:
+            asyncio.run(group_activation.handle_owner_activation_message(message))
+        verify.assert_not_awaited()
+        activate.assert_not_called()
+        message.answer.assert_not_awaited()
+
     def test_invalid_test_duration_is_reported_without_crashing(self):
         message = self.make_message("مدت تست 0 روز")
         with patch.object(group_activation, "OWNER_TELEGRAM_ID", 123456), patch.object(group_activation, "is_owner", return_value=True):
