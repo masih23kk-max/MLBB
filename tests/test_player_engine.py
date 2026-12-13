@@ -98,13 +98,13 @@ class PlayerEngineTests(unittest.IsolatedAsyncioTestCase):
         fake_types = Mock()
         fake_types.AudioQuality.HIGH = "audio-high"
         fake_types.MediaStream.return_value = "media-stream"
-        with patch.dict(os.environ, {"no_proxy": "127.0.0.1", "NO_PROXY": "127.0.0.1"}), \
+        with patch.dict(os.environ, {"no_proxy": "example.test", "NO_PROXY": "example.test"}), \
              patch.object(config, "PLAYER_MEDIA_HTTP_PROXY", "http://127.0.0.1:3128"), \
              patch.dict("sys.modules", {"pytgcalls": Mock(), "pytgcalls.types": fake_types}), \
              patch.object(group_access_common, "ALLOWED_GROUP_ID", -100123), \
              patch.object(group_access_common, "ALLOWED_GROUP_IDS", frozenset()):
             await play_source(
-                engine, -100123, "http://127.0.0.1:18765/audio.mp3", "audio"
+                engine, -100123, "https://example.test/audio.mp3", "audio"
             )
             self.assertEqual(os.environ.get("no_proxy"), "")
             self.assertEqual(os.environ.get("NO_PROXY"), "")
