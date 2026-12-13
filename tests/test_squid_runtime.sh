@@ -63,9 +63,9 @@ import sys
 proxy_port, origin_port = map(int, sys.argv[1:])
 with socket.create_connection(("127.0.0.1", proxy_port), timeout=3) as sock:
     request = (
-        f"CONNECT 127.0.0.1:{origin_port} HTTP/1.1\\r\\n"
-        f"Host: 127.0.0.1:{origin_port}\\r\\n"
-        "Proxy-Connection: close\\r\\n\\r\\n"
+        f"CONNECT 127.0.0.1:{origin_port} HTTP/1.1\r\n"
+        f"Host: 127.0.0.1:{origin_port}\r\n"
+        "Proxy-Connection: close\r\n\r\n"
     )
     sock.sendall(request.encode("ascii"))
     response = sock.recv(4096).decode("iso-8859-1", errors="replace")
