@@ -119,6 +119,8 @@ jobs:
           sudo apt-get install --yes squid
       - name: Parse MLBB media proxy configuration
         run: sudo squid -k parse -f "$GITHUB_WORKSPACE/deploy/squid/mlbb-media.conf"
+      - name: Exercise running proxy deny rules
+        run: bash tests/test_squid_runtime.sh
 
   dependency-audit:
     name: production dependency security audit
