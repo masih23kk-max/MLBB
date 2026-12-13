@@ -39,6 +39,7 @@ trap cleanup EXIT
 sudo systemctl stop squid.service >/dev/null 2>&1 || true
 cp "$CONFIG" "$TEST_CONFIG"
 printf '\npid_filename %s\n' "$TMP_DIR/squid.pid" >> "$TEST_CONFIG"
+chmod 0777 "$TMP_DIR"
 
 python3 -m http.server "$ORIGIN_PORT" --bind 127.0.0.1 \
   >"$TMP_DIR/origin.log" 2>&1 &
