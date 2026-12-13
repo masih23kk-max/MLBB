@@ -101,10 +101,10 @@ if [[ "${STATUS:-}" != "200" ]]; then
 fi
 
 # Both tools used by PyTgCalls must honor the same FFmpeg proxy option.
-ffprobe -v error -http_proxy "http://127.0.0.1:$PROXY_PORT" \
+env -u no_proxy -u NO_PROXY ffprobe -v error -http_proxy "http://127.0.0.1:$PROXY_PORT" \
   -show_entries format=duration -of default=noprint_wrappers=1 "$URL" \
   >"$TMP_DIR/ffprobe.out"
-ffmpeg -hide_banner -loglevel error \
+env -u no_proxy -u NO_PROXY ffmpeg -hide_banner -loglevel error \
   -http_proxy "http://127.0.0.1:$PROXY_PORT" \
   -i "$URL" -f null -
 
@@ -134,7 +134,7 @@ fi
 
 # A redirect from the permitted fixture to loopback:443 must be rejected by
 # Squid. If FFmpeg follows it directly, no TCP_DENIED record will exist.
-if ffprobe -v error -http_proxy "http://127.0.0.1:$PROXY_PORT" \
+if env -u no_proxy -u NO_PROXY ffprobe -v error -http_proxy "http://127.0.0.1:$PROXY_PORT" \
   -show_entries format=duration \
   "http://127.0.0.1:$ORIGIN_PORT/redirect.ts" \
   >"$TMP_DIR/redirect.out" 2>"$TMP_DIR/redirect.err"; then
