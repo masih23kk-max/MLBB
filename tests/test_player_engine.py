@@ -90,6 +90,25 @@ class PlayerEngineTests(unittest.IsolatedAsyncioTestCase):
                 await play_source(Mock(), "not-an-id", "https://example.test/audio.mp3")
 
 
+    async def test_proxy_mode_clears_no_proxy_environment_bypass(self):
+        import os
+
+        engine = Mock()
+        engine.play = AsyncMock(return_value="playing")
+        fake_types = Mock()
+        fake_types.AudioQuality.HIGH = "audio-high"
+        fake_types.MediaStream.return_value = "media-stream"
+        with patch.dict(os.environ, {"no_proxy": "127.0.0.1", "NO_PROXY": "127.0.0.1"}), \
+             patch.object(config, "PLAYER_MEDIA_HTTP_PROXY", "http://127.0.0.1:3128"), \
+             patch.dict("sys.modules", {"pytgcalls": Mock(), "pytgcalls.types": fake_types}), \
+             patch.object(group_access_common, "ALLOWED_GROUP_ID", -100123), \
+             patch.object(group_access_common, "ALLOWED_GROUP_IDS", frozenset()):
+            await play_source(
+                engine, -100123, "http://127.0.0.1:18765/audio.mp3", "audio"
+            )
+            self.assertEqual(os.environ.get("no_proxy"), "")
+            self.assertEqual(os.environ.get("NO_PROXY"), "")
+
     async def test_proxy_mode_builds_audio_media_stream_with_ffmpeg_proxy(self):
         engine = Mock()
         engine.play = AsyncMock(return_value="playing")
