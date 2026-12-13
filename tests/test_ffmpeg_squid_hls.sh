@@ -3,7 +3,7 @@
 # child segments through Squid, and must not follow redirects into loopback.
 set -euo pipefail
 
-CONFIG="\${GITHUB_WORKSPACE:-$(pwd)}/deploy/squid/mlbb-media.conf"
+CONFIG="${GITHUB_WORKSPACE:-$(pwd)}/deploy/squid/mlbb-media.conf"
 ORIGIN_PORT=18765
 PROXY_PORT=3128
 TMP_DIR="$(mktemp -d)"
@@ -94,8 +94,8 @@ for _ in $(seq 1 40); do
   fi
   sleep 0.25
 done
-if [[ "\${STATUS:-}" != "200" ]]; then
-  echo "Test-only local HLS origin did not become reachable through Squid (HTTP \${STATUS:-none})."
+if [[ "${STATUS:-}" != "200" ]]; then
+  echo "Test-only local HLS origin did not become reachable through Squid (HTTP ${STATUS:-none})."
   cat "$TMP_DIR/squid-runtime.log"
   exit 1
 fi
