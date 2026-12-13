@@ -23,6 +23,11 @@ cleanup() {
       PID="$(cat "$TMP_DIR/squid.pid" 2>/dev/null || true)"
       if [[ "$PID" =~ ^[0-9]+$ ]]; then
         sudo kill "$PID" >/dev/null 2>&1 || true
+        for _ in $(seq 1 40); do
+          sudo kill -0 "$PID" >/dev/null 2>&1 || break
+          sleep 0.25
+        done
+        sudo kill -9 "$PID" >/dev/null 2>&1 || true
       fi
     fi
     sudo kill "$SQUID_PID" >/dev/null 2>&1 || true
